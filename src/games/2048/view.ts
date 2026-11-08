@@ -147,7 +147,8 @@ export function createView(stage: Stage, model: MergeModel) {
     }
     if (!moving) return;
     elapsed = Math.min(.33, elapsed + Math.max(0, dt));
-    if (stage.reducedMotion) elapsed = .33;
+    // Pausing stops visual time, so settle the current move before the loop sleeps.
+    if (stage.reducedMotion || model.mode === 'paused') elapsed = .33;
     const travel = ease(elapsed / .18);
     ghosts.forEach(ghost => {
       if (!ghost.group.visible) return;

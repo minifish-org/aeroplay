@@ -320,7 +320,9 @@ export function createSudokuModel(saved: unknown = null, bestSeconds: number | n
       if (model.mode !== 'playing' || index === null || model.givens.includes(index) ||
         !Number.isInteger(value) || value < 0 || value > 9)
         return false;
-      if (model.noteMode && value && !model.board[index]) {
+      if (model.noteMode && value) {
+        if (model.board[index])
+          return false;
         model.remember();
         model.notes[index] = model.notes[index].includes(value)
           ? model.notes[index].filter(note => note !== value) : [...model.notes[index], value];

@@ -180,20 +180,56 @@ try {
   });
   const ctx = await context(browser, { deterministic: true });
   const h = await harness(ctx);
-  await check('Paused deterministic replay freezes an unfinished letterpress merge', async () => {
+  await check('Pausing 2048 settles an unfinished merge without changing gameplay', async () => {
     await h.open('2048', { 'aeroplay:game2048:state': { grid: [[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], score: 0, moves: 0 } });
     await h.key('ArrowLeft');
+    const moving = await h.state();
+    assert.equal(moving.visual.active, true, 'The move is still animating before Pause');
     await h.page.getByLabel('More options', { exact: true }).click();
     await h.button('Pause').click();
-    assert.equal((await h.state()).mode, 'paused');
-    const before = mechanics(await h.state());
+    const paused = await h.state();
+    assert.equal(paused.mode, 'paused');
+    assert.deepEqual(paused.grid, moving.grid, 'Settling does not alter the logical board');
+    assert.equal(paused.score, moving.score);
+    assert.equal(paused.moves, moving.moves);
+    assert.equal(paused.visual.active, false, 'Pause settles every tile immediately');
+    assert.equal(paused.visual.ghosts, 0, 'No merge sources remain between cells');
+    const before = mechanics(paused);
     const pixels = await h.page.locator('canvas').evaluate(canvas => canvas.toDataURL());
     await h.advance(600);
     assert.deepEqual(mechanics(await h.state()), before, 'Paused simulation stays unchanged');
-    assert(await h.page.locator('canvas').evaluate(canvas => canvas.toDataURL()) === pixels, 'Paused pixels stay unchanged while the merge is unfinished');
+    assert(await h.page.locator('canvas').evaluate(canvas => canvas.toDataURL()) === pixels, 'The settled paused board stays visually unchanged');
     await h.button('Resume').click();
     await h.advance(400);
-    assert(await h.page.locator('canvas').evaluate(canvas => canvas.toDataURL()) !== pixels, 'Resume finishes the preserved visual transition');
+    const resumed = await h.state();
+    assert.equal(resumed.mode, 'playing');
+    assert.deepEqual(resumed.grid, paused.grid, 'Resume does not repeat or change the settled move');
+    assert.equal(resumed.visual.active, false);
+  });
+  await check('Watched 2048 pauses with a settled board and no queued AI input', async () => {
+    await h.open('2048', { 'aeroplay:game2048:state': { grid: [[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], score: 0, moves: 0 } });
+    await h.button('Watch TAMEV').click();
+    await h.page.waitForFunction(() => {
+      const state = JSON.parse(window.render_game_to_text());
+      return state.moves > 0 && state.visual.active;
+    }, null, { timeout: 120000 });
+    const bounds = (await h.state()).playBounds;
+    await h.action('ai-pause').click();
+    const paused = await h.state();
+    assert.equal(paused.mode, 'paused');
+    assert.equal(paused.player.status, 'paused');
+    assert.equal(paused.visual.active, false);
+    assert.equal(paused.visual.ghosts, 0, 'A paused watched board has no floating merge sources');
+    assert.deepEqual(paused.playBounds, bounds, 'AI pause keeps the reserved playfield unchanged');
+    const pixels = await h.page.locator('canvas').evaluate(canvas => canvas.toDataURL());
+    await h.page.waitForTimeout(400);
+    await h.advance(600);
+    assert.deepEqual(mechanics(await h.state()), mechanics(paused), 'Paused AI cannot apply another planned move');
+    assert.equal(await h.page.locator('canvas').evaluate(canvas => canvas.toDataURL()), pixels, 'The watched board remains settled while paused');
+    await h.action('ai-pause').click();
+    await h.page.waitForFunction(moves => JSON.parse(window.render_game_to_text()).moves > moves, paused.moves);
+    assert.equal((await h.state()).player.type, 'ai', 'Resume keeps the watched run under AI control');
+    await h.action('ai-pause').click();
   });
   for (const fixture of completed) await check(fixture.game + ' restores its completed result without a fresh completion animation', async () => {
     await h.open(fixture.game, { ['aeroplay:' + fixture.game + ':' + fixture.key]: fixture.save });
