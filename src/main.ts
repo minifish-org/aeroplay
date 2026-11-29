@@ -4,13 +4,15 @@ import { getStage, reducedMotionPreference } from './core/stage';
 import { HUD } from './core/hud';
 import { Player, HumanPlayer, TamevPlayer } from './ai/player';
 import { namespace, save, setPlayProfile, type PlayProfile } from './core/storage';
+import { themeAccent, themePreference } from './core/theme';
 import '../styles/tokens.css';
 import '../styles/hub.css';
 import '../styles/game.css';
 const root = document.querySelector<HTMLElement>('#app')!;
-document.documentElement.dataset.motion = reducedMotionPreference() ? 'reduce' : 'full';
+document.documentElement.dataset.theme = themePreference();
 let dispose = () => { }, version = 0;
 async function route(profile: PlayProfile = 'human') {
+  document.documentElement.dataset.motion = reducedMotionPreference(themePreference()) ? 'reduce' : 'full';
   const ticket = ++version;
   dispose();
   dispose = () => { };
@@ -26,10 +28,13 @@ async function route(profile: PlayProfile = 'human') {
   const player = new Player(profile === 'ai' ? new TamevPlayer() : new HumanPlayer(), claim);
   const hud = new HUD(root, entry.name, () => { location.hash = 'hub'; });
   hud.element.dataset.game = entry.id;
-  dispose = () => { player.dispose(); hud.dispose(); };
-  hud.element.style.setProperty('--accent', entry.accent);
+  const close = () => { player.dispose(); hud.dispose(); };
+  dispose = close;
+  hud.element.style.setProperty('--accent', themeAccent(entry.accent, themePreference()));
   try {
     const stage = getStage();
+    const closeStage = () => { close(); stage.clear(); };
+    dispose = closeStage;
     stage.mount(hud.element, hud.playArea);
     hud.notice('Opening game…');
     const module = await entry.load();
@@ -42,12 +47,13 @@ async function route(profile: PlayProfile = 'human') {
     document.title = entry.name + ' · AeroPlay';
     const teardown = module.default({ entry, stage, hud, store: namespace(entry.id === '2048' ? 'game2048' : entry.id), player,
       returnPersonal: () => { void route('human'); } });
-    dispose = () => { teardown(); player.dispose(); hud.dispose(); stage.clear(); };
+    dispose = () => { teardown(); closeStage(); };
     if (profile === 'ai')
       player.start();
   }
   catch (error) {
     player.dispose();
+    if (ticket !== version) return;
     hud.panel('Could not open game', 'Please try again.', [{ label: 'Back', symbol: 'back', press: () => { location.hash = 'hub'; } }]);
     console.error(error);
   }

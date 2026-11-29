@@ -1,27 +1,39 @@
 import { CanvasTexture, Color, Group, MeshBasicMaterial, SRGBColorSpace, type Mesh } from 'three';
+import { gelSpring } from '../../core/gel';
 import type { Stage } from '../../core/stage';
 import { INK, printBackdrop } from '../../core/print';
 import type { SudokuModel } from './model';
 
-const tint = (ink: number, amount: number) => new Color(INK.paper).lerp(new Color(ink), amount).getHex();
 const css = (ink: number) => '#' + ink.toString(16).padStart(6, '0');
 const ease = (value: number) => { const t = Math.max(0, Math.min(1, value)); return t * t * (3 - 2 * t); };
 
 export function createSudokuView(stage: Stage, model: SudokuModel) {
+  const jelly = stage.theme === 'jelly';
+  const tileHeight = jelly ? .092 : .065;
+  const digitHeight = jelly ? .077 : .043;
+  const selectDuration = jelly ? .28 : .12;
+  const printDuration = jelly ? .28 : .14;
+  const regionColors = [0xe5edff, 0xf8ddf3, 0xe2e0ff];
   stage.framing('board', 9.3, 9.3);
   stage.relief(13);
   printBackdrop(stage, 'measure');
-  const base = stage.box(9.25, 9.25, .48, INK.black, .045);
+  const base = stage.box(9.25, 9.25, .48, jelly ? 0xa17cd8 : INK.black, jelly ? .18 : .045);
   base.position.z = -.37;
-  const backing = stage.box(9.12, 9.12, .13, 0xd7cbb3, .025);
+  const backingColor = jelly ? 0xe4b8ee : 0xd7cbb3;
+  const backing = stage.box(9.12, 9.12, .13, backingColor, .025);
   backing.position.set(.035, -.025, -.065);
-  backing.material = stage.material(0xd7cbb3, 0, 'paper');
-  const paper = stage.box(9.04, 9.04, .04, INK.paper, .015);
+  backing.material = stage.material(backingColor, 0, 'paper');
+  const trayColor = jelly ? 0xcbb9eb : INK.paper;
+  const paper = stage.box(9.04, 9.04, .04, trayColor, .015);
   paper.position.z = .035;
-  paper.material = stage.material(INK.paper, 0, 'paper');
+  paper.material = stage.material(trayColor, 0, 'paper');
   stage.content.add(base, backing, paper);
   stage.gridBounds(9, 9, 9, 9);
-  const semantic = { peer: tint(INK.black, .055), same: tint(INK.blue, .14), selected: tint(INK.yellow, .08), error: tint(INK.red, .17) };
+  const paperColor = new Color(stage.color(INK.paper));
+  const tint = (ink: number, amount: number) => paperColor.clone().lerp(new Color(stage.color(ink)), amount).getHex();
+  const semantic = jelly
+    ? { peer: 0xc7dffd, same: 0xb6affe, selected: 0xff93cd, error: 0xf17da1 }
+    : { peer: tint(INK.black, .055), same: tint(INK.blue, .14), selected: tint(INK.yellow, .08), error: tint(INK.red, .17) };
 
   function digit(mesh: Mesh, value: number, color: number) {
     const key = value + ':' + color;
@@ -30,7 +42,7 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 512;
     const ink = canvas.getContext('2d')!;
-    ink.fillStyle = css(color);
+    ink.fillStyle = stage.ink(css(color));
     ink.textAlign = 'center';
     ink.textBaseline = 'middle';
     ink.font = '600 370px Georgia, ui-serif, serif';
@@ -42,26 +54,39 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
     material.needsUpdate = true;
   }
   const cells = Array.from({ length: 81 }, (_, index) => {
-    const x = index % 9 - 4, y = 4 - Math.floor(index / 9);
-    const tile = stage.tile(x, y, .982, .982, INK.paper, .012, { type: 'select', index });
-    tile.position.z = .065;
-    tile.material = stage.material(INK.paper, 0, 'paper').clone();
+    const column = index % 9, row = Math.floor(index / 9);
+    const x = column - 4, y = 4 - row;
+    const input = { type: 'select', index };
+    const region = (Math.floor(column / 3) + Math.floor(row / 3) * 2) % regionColors.length;
+    const baseColor = jelly ? new Color(regionColors[region]) : paperColor;
+    const tile = jelly
+      ? stage.box(.955, .955, .14, baseColor.getHex(), .052)
+      : stage.tile(x, y, .982, .982, INK.paper, .012, input);
+    if (jelly) {
+      tile.userData.input = input;
+      tile.castShadow = false;
+      stage.content.add(tile);
+    }
+    tile.position.set(x, y, tileHeight);
+    tile.material = jelly ? stage.gelMaterial(baseColor.getHex(), 0, 'paper').clone() : stage.material(INK.paper, 0, 'paper').clone();
     const text = stage.label('', .94, css(INK.black), .94);
     tile.add(text);
-    text.position.set(0, .015, .043);
+    text.position.set(0, .015, digitHeight);
     const error = stage.box(.36, .035, .012, INK.red, .002);
-    error.position.set(0, -.345, .049);
+    error.position.set(0, -.345, jelly ? .088 : .049);
     error.visible = false;
     tile.add(error);
     return { tile, text, error, value: model.board[index], pencil: null as ReturnType<Stage['label']> | null, notes: '',
-      color: new Color(INK.paper), from: new Color(INK.paper), to: new Color(INK.paper), colorAge: 1,
+      blank: baseColor.getHex(), color: baseColor.clone(), from: baseColor.clone(), to: baseColor.clone(), colorAge: 1,
       printAge: 1, erasing: false, noteAge: 1, noteVisible: false };
   });
   for (let index = 0; index <= 9; index++) {
+      if (jelly && index % 3) continue;
       const position = index - 4.5, thickness = index % 3 ? .012 : .045;
-      const vertical = stage.tile(position, 0, thickness, 9.04, INK.black, .006);
+      const color = jelly ? 0xa77ad2 : INK.black;
+      const vertical = stage.tile(position, 0, thickness, 9.04, color, .006);
       vertical.position.z = .080;
-      const horizontal = stage.tile(0, position, 9.04, thickness, INK.black, .006);
+      const horizontal = stage.tile(0, position, 9.04, thickness, color, .006);
       horizontal.position.z = .080;
   }
   const selector = stage.box(.94, .94, .018, tint(INK.yellow, .19), .004);
@@ -70,8 +95,10 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
   stage.content.add(selector);
   const focus = new Group();
   for (const [x, y, w, h] of [[0, .465, .96, .025], [0, -.465, .96, .025], [-.465, 0, .025, .96], [.465, 0, .025, .96]]) {
-    const edge = stage.box(w, h, .014, INK.red, .002);
-    edge.position.set(x, y, .12);
+    const width = jelly ? (w < .1 ? .052 : .88) : w;
+    const height = jelly ? (h < .1 ? .052 : .88) : h;
+    const edge = stage.box(width, height, jelly ? .045 : .014, INK.red, jelly ? .018 : .002);
+    edge.position.set(x, y, jelly ? .174 : .12);
     focus.add(edge);
   }
   focus.visible = false;
@@ -104,16 +131,22 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
         }
       }
       const row = selected === null ? -1 : Math.floor(selected / 9), column = selected === null ? -1 : selected % 9;
-      focus.visible = selector.visible = selected !== null;
+      focus.visible = selected !== null;
+      selector.visible = !jelly && focus.visible;
       selectAge = instant ? 1 : Math.min(1, selectAge + Math.max(0, dt));
       const selection = ease(selectAge / .12);
       selector.position.set(fromX + (column - 4 - fromX) * selection, fromY + (4 - row - fromY) * selection, .086 - .014 * Math.sin(selection * Math.PI));
+      const focusPress = jelly && selectAge < selectDuration ? 1 - gelSpring(selectAge / selectDuration) : 0;
+      if (jelly) {
+        focus.position.set(selector.position.x, selector.position.y, .08 * Math.max(0, -focusPress));
+        focus.scale.set(1 - .10 * focusPress, 1 - .10 * focusPress, 1);
+      }
       cells.forEach((cell, index) => {
         const { tile, text, error } = cell, given = model.givens.includes(index), current = index === selected, y = Math.floor(index / 9), x = index % 9;
         const peer = selected !== null && (y === row || x === column || Math.floor(y / 3) === Math.floor(row / 3) && Math.floor(x / 3) === Math.floor(column / 3));
         const same = selected !== null && model.board[index] && model.board[index] === model.board[selected];
         const invalid = model.invalid(index) || !given && model.conflict(index);
-        const color = invalid ? semantic.error : current ? semantic.selected : same ? semantic.same : peer ? semantic.peer : INK.paper;
+        const color = invalid ? semantic.error : current ? semantic.selected : same ? semantic.same : peer ? semantic.peer : cell.blank;
         if (cell.to.getHex() !== color || instant) {
           cell.from.copy(cell.color);
           cell.to.setHex(color);
@@ -136,14 +169,20 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
         cell.printAge = instant ? 1 : Math.min(1, cell.printAge + Math.max(0, dt));
         if (cell.value || !cell.erasing || cell.printAge >= .08) digit(text, cell.value, invalid ? INK.red : given ? INK.black : INK.blue);
         const print = ease(cell.printAge / (cell.erasing ? .08 : .14));
-        text.position.z = .043 + (cell.erasing ? 0 : .13 * (1 - print));
+        const placement = jelly && !cell.erasing && cell.value ? 1 - gelSpring(cell.printAge / printDuration) : 0;
+        if (jelly) {
+          const squash = placement || (current ? focusPress : 0);
+          tile.scale.set(1 + .08 * squash, 1 + .08 * squash, 1 - .44 * squash);
+          tile.position.z = tileHeight + Math.max(0, -squash) * .23;
+        }
+        text.position.z = digitHeight + (cell.erasing ? 0 : .13 * (1 - print));
         text.scale.setScalar(cell.erasing ? 1 : .82 + .18 * print);
         (text.material as MeshBasicMaterial).opacity = cell.erasing ? 1 - print : print;
         const notes = model.notes[index].join('');
         if (notes && !cell.pencil) {
           cell.pencil = stage.label('', .94, css(INK.blue), .94);
           tile.add(cell.pencil);
-          cell.pencil.position.set(0, 0, .043);
+          cell.pencil.position.set(0, 0, digitHeight);
         }
         if (cell.pencil) {
           if (notes !== cell.notes) {
@@ -152,7 +191,7 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
               const canvas = document.createElement('canvas');
               canvas.width = canvas.height = 256;
               const ink = canvas.getContext('2d')!;
-              ink.fillStyle = css(INK.blue);
+              ink.fillStyle = stage.ink(css(INK.blue));
               ink.font = '500 72px ui-monospace, monospace';
               ink.textAlign = 'center';
               ink.textBaseline = 'middle';
@@ -182,7 +221,7 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
       epoch = model.epoch;
       puzzle = model.number;
     },
-    active: () => selectAge < .12 || cells.some(cell => cell.colorAge < .12 || cell.printAge < (cell.erasing ? .08 : .14) || cell.noteAge < .12),
-    inspect: () => ({ selectAge, printing: cells.filter(cell => cell.printAge < .14).length })
+    active: () => selectAge < selectDuration || cells.some(cell => cell.colorAge < .12 || cell.printAge < (cell.erasing ? .08 : printDuration) || cell.noteAge < .12),
+    inspect: () => ({ selectAge, printing: cells.filter(cell => cell.printAge < printDuration).length })
   };
 }

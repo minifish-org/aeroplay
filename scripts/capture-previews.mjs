@@ -3,6 +3,10 @@ import { pathToFileURL } from 'node:url';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 if (!modulePath) throw new Error('Set PLAYWRIGHT_MODULE to the Playwright module path.');
+const option = process.argv[2] ?? '--theme=postmodern';
+if (!['--theme=postmodern', '--theme=jelly'].includes(option) || process.argv.length > 3)
+  throw new Error('Use --theme=postmodern or --theme=jelly.');
+const jelly = option === '--theme=jelly';
 const { webkit } = await import(pathToFileURL(modulePath).href);
 const origin = process.env.TEST_BASE_URL ?? 'http://127.0.0.1:5173';
 const games = ['2048', 'lightsout', 'flappy', 'sudoku', 'match3', 'cargo', 'sky', 'pushball'];
@@ -18,9 +22,14 @@ try {
   page.on('request', request => {
     if (new URL(request.url()).origin !== new URL(origin).origin) errors.push('External request: ' + request.url());
   });
+  const route = new URL(origin);
+  route.searchParams.set('motion', 'reduce');
+  if (jelly) {
+    route.hash = 'hub';
+    await page.goto(route.href);
+    await page.getByRole('radio', { name: 'Jelly', exact: true }).check();
+  }
   for (const game of games) {
-    const route = new URL(origin);
-    route.searchParams.set('motion', 'reduce');
     route.hash = game;
     await page.goto(route.href);
     await page.waitForFunction(game => window.render_game_to_text && JSON.parse(window.render_game_to_text()).game === game, game);
@@ -53,7 +62,7 @@ try {
         0, 0, image.width, image.height);
       return image.toDataURL('image/jpeg', .88).split(',')[1];
     }, clip);
-    await writeFile('public/assets/previews/' + game + '.jpg', Buffer.from(pixels, 'base64'));
+    await writeFile('public/assets/previews/' + game + (jelly ? '-jelly' : '') + '.jpg', Buffer.from(pixels, 'base64'));
     console.log('Captured actual Three scene: ' + game);
   }
   await context.close();

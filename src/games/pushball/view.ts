@@ -1,5 +1,6 @@
-import { CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, Shape, ShapeGeometry, TorusGeometry, Vector2 } from 'three';
+import { CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2 } from 'three';
 import type { Stage } from '../../core/stage';
+import { gelDrop, gelRebound } from '../../core/gel';
 import { INK, printBackdrop } from '../../core/print';
 import { BALL_RADIUS, FIELD, ROBOT_RADIUS, type MatchState } from './model';
 
@@ -11,6 +12,9 @@ const settle = (value: number) => { const t = clamp(value); return t * t * (3 - 
 export class PushballView {
   private robots: [Bot, Bot];
   private ball = new Group();
+  private ballSpin = new Group();
+  private ballRebound = .34;
+  private readonly jelly: boolean;
   private goalPrints: [Group, Group];
   private goalCaps: [Mesh[], Mesh[]] = [[], []];
   private goalAge = .32;
@@ -25,33 +29,56 @@ export class PushballView {
   private trailIndex = [0, 0];
 
   constructor(private stage: Stage) {
+    this.jelly = stage.theme === 'jelly';
     stage.framing('arena', 14.6, 22.8);
     printBackdrop(stage, 'sport');
     this.buildCourt();
     this.goalPrints = [this.buildGoal(0), this.buildGoal(1)];
     this.robots = [this.robot(INK.blue), this.robot(INK.red)];
+    const trailGeometry = this.jelly ? new SphereGeometry(1, 16, 12) : null;
     for (const side of [0, 1] as const) {
       for (let index = 0; index < 3; index++) {
-        const material = new MeshBasicMaterial({ color: side === 0 ? INK.paper : INK.red, transparent: true, opacity: 0, depthWrite: false });
+        const material = new MeshBasicMaterial({ color: stage.color(side === 0 ? INK.paper : INK.red), transparent: true, opacity: 0, depthWrite: false });
         const group = new Group();
-        for (const [w, d, x, z] of [[1.05, .035, 0, -.46], [1.05, .035, 0, .46], [.035, .9, -.51, 0], [.035, .9, .51, 0]]) {
-          const stroke = new Mesh(stage.box(w, .018, d, INK.paper, .003).geometry, material);
-          stroke.position.set(x, .045, z);
-          group.add(stroke);
+        if (trailGeometry) {
+          for (let drop = 0; drop < 3; drop++) {
+            const blob = new Mesh(trailGeometry, material);
+            const size = .22 - drop * .045;
+            blob.scale.set(size, size * .65, size * 1.6);
+            blob.position.set((drop - 1) * .29, .17, .2 + drop * .13);
+            group.add(blob);
+          }
+        } else {
+          for (const [w, d, x, z] of [[1.05, .035, 0, -.46], [1.05, .035, 0, .46], [.035, .9, -.51, 0], [.035, .9, .51, 0]]) {
+            const stroke = new Mesh(stage.box(w, .018, d, INK.paper, .003).geometry, material);
+            stroke.position.set(x, .045, z);
+            group.add(stroke);
+          }
         }
         group.visible = false;
         stage.content.add(group);
         this.afterimages[side].push({ group, material, life: 0 });
       }
     }
-    const sphere = stage.shape('sphere', BALL_RADIUS, INK.white);
-    sphere.material = stage.material(INK.white, 0, 'ceramic');
-    this.ball.add(sphere);
-    for (const angle of [0, Math.PI / 2]) {
-      const seam = new Mesh(new TorusGeometry(BALL_RADIUS - .004, .018, 6, 48), stage.material(INK.black));
-      seam.rotation.x = angle;
-      this.ball.add(seam);
+    if (this.jelly) {
+      gelDrop(this.stage, this.ballSpin, 0xffae27, BALL_RADIUS, 0, 0, 0);
+      for (const [x, y, z] of [[.15, .13, .08], [-.075, .03, -.16], [.02, -.17, .12]]) {
+        const pearl = stage.shape('sphere', .065, 0xfff2cf);
+        pearl.position.set(x, y, z);
+        pearl.castShadow = false;
+        this.ballSpin.add(pearl);
+      }
+    } else {
+      const sphere = stage.shape('sphere', BALL_RADIUS, INK.white);
+      sphere.material = stage.material(INK.white, 0, 'ceramic');
+      this.ballSpin.add(sphere);
+      for (const angle of [0, Math.PI / 2]) {
+        const seam = new Mesh(new TorusGeometry(BALL_RADIUS - .004, .018, 6, 48), stage.material(INK.black));
+        seam.rotation.x = angle;
+        this.ballSpin.add(seam);
+      }
     }
+    this.ball.add(this.ballSpin);
     stage.content.add(this.ball);
   }
 
@@ -77,7 +104,7 @@ export class PushballView {
   }
 
   private inkRegion(points: Vector2[], positive: boolean) {
-    const clipped: Vector2[] = [], value = (p: Vector2) => (p.y + p.x * .72) * (positive ? 1 : -1);
+    const clipped: Vector2[] = [], value = (p: Vector2) => (p.y + p.x * (this.jelly ? 0 : .72)) * (positive ? 1 : -1);
     points.forEach((p, index) => {
       const q = points[(index + 1) % points.length], a = value(p), b = value(q);
       if (a >= 0) clipped.push(p.clone());
@@ -88,7 +115,10 @@ export class PushballView {
 
   private buildCourt() {
     const points = this.outline();
-    const plinth = new Mesh(new ExtrudeGeometry(new Shape(this.outline(.18)), { depth: .60, bevelEnabled: true, bevelSize: .025, bevelThickness: .025, bevelSegments: 1 }), this.stage.material(INK.black));
+    const plinth = new Mesh(new ExtrudeGeometry(new Shape(this.outline(.18)), {
+      depth: .60, bevelEnabled: true, bevelSize: this.jelly ? .17 : .025, bevelThickness: this.jelly ? .17 : .025,
+      bevelSegments: this.jelly ? 5 : 1
+    }), this.jelly ? this.stage.gelMaterial(0xa26bef) : this.stage.material(INK.black));
     plinth.rotation.x = -Math.PI / 2;
     plinth.position.y = -.655;
     plinth.castShadow = plinth.receiveShadow = true;
@@ -99,14 +129,16 @@ export class PushballView {
     court.castShadow = court.receiveShadow = true;
     this.stage.content.add(court);
     for (const positive of [false, true]) {
-      const inlay = new Mesh(new ShapeGeometry(this.inkRegion(points, positive)), this.stage.material(positive ? INK.red : INK.blue));
+      const color = this.jelly ? (positive ? 0xfbb9df : 0x77d5f6) : (positive ? INK.red : INK.blue);
+      const inlay = new Mesh(new ShapeGeometry(this.inkRegion(points, positive)), this.stage.material(color));
       inlay.rotation.x = -Math.PI / 2;
       inlay.position.y = .012;
       inlay.receiveShadow = true;
       this.stage.content.add(inlay);
     }
-    this.box(11.9, .017, .045, INK.paper, this.stage.content, 0, .04);
-    const center = new Mesh(new TorusGeometry(1.8, .035, 8, 64), this.stage.material(INK.paper));
+    const line = this.jelly ? 0x815fba : INK.paper;
+    this.box(11.9, .017, this.jelly ? .06 : .045, line, this.stage.content, 0, .04);
+    const center = new Mesh(new TorusGeometry(1.8, this.jelly ? .047 : .035, 8, 64), this.stage.material(line));
     center.rotation.x = Math.PI / 2;
     center.position.y = .045;
     this.stage.content.add(center);
@@ -122,8 +154,9 @@ export class PushballView {
       this.stage.content.add(rail);
     }
     for (const side of [-1, 1]) {
-      this.box(4.8, .017, .035, INK.paper, this.stage.content, 0, .04, side * 7.45).castShadow = false;
-      for (const x of [-2.4, 2.4]) this.box(.035, .017, 1.55, INK.paper, this.stage.content, x, .04, side * 8.22).castShadow = false;
+      const stroke = this.jelly ? .065 : .035;
+      this.box(4.8, .017, stroke, line, this.stage.content, 0, .04, side * 7.45).castShadow = false;
+      for (const x of [-2.4, 2.4]) this.box(stroke, .017, 1.55, line, this.stage.content, x, .04, side * 8.22).castShadow = false;
     }
   }
 
@@ -152,6 +185,23 @@ export class PushballView {
 
   private robot(color: number): Bot {
     const pose = new Group(), shell = new Group(), wheels: Group[] = [];
+    if (this.jelly) {
+      const team = color === INK.blue ? 0x269eee : 0xf1358a;
+      gelDrop(this.stage, shell, team, .59, 0, .43, 0).scale.set(1.06, .75, 1.0);
+      gelDrop(this.stage, shell, team, .24, 0, .79, -.20).scale.set(.82, .78, 1);
+      gelDrop(this.stage, shell, color === INK.blue ? 0x45def1 : 0xff87cb, .17, 0, .99, -.26);
+      for (const x of [-.21, .21]) {
+        const eye = this.stage.shape('sphere', .102, INK.black);
+        eye.position.set(x, .759, .28);
+        eye.scale.set(.78, .52, 1.15);
+        shell.add(eye);
+        const wheel = gelDrop(this.stage, shell, team, .23, x * 2.2, .19, -.16);
+        wheel.scale.set(.72, .76, 1.28);
+      }
+      pose.add(shell);
+      this.stage.content.add(pose);
+      return { pose, shell, wheels };
+    }
     this.box(.92, .26, .86, color, shell, 0, .30);
     this.box(.94, .035, .89, INK.paper, shell, 0, .448);
     this.box(.72, .24, .66, INK.paper, shell, 0, .575, -.035);
@@ -193,12 +243,14 @@ export class PushballView {
     const fresh = this.serial === null || state.elapsed < this.elapsed;
     const scored = !fresh && state.goalSerial > this.serial!;
     const visualDt = state.mode === 'paused' ? 0 : Math.max(0, dt);
+    const contactDuration = this.jelly ? .34 : .14;
     if (fresh) {
       this.serial = state.goalSerial;
       this.goalAge = .32;
       this.lastScorer = null;
-      this.contactAge[0] = this.contactAge[1] = .14;
-      this.ball.rotation.set(0, 0, 0);
+      this.contactAge[0] = this.contactAge[1] = contactDuration;
+      this.ballSpin.rotation.set(0, 0, 0);
+      this.ballRebound = .34;
       for (const robot of this.robots) robot.shell.rotation.x = 0;
       this.clearTrails();
     }
@@ -213,16 +265,25 @@ export class PushballView {
     }
     this.goalAge = Math.min(.32, this.goalAge + visualDt);
     const impulse = !fresh && !scored && Math.hypot(state.ball.vx - this.ballVX, state.ball.vy - this.ballVZ) > 1.1;
+    this.ballRebound = this.stage.reducedMotion ? .34 : Math.min(.34, this.ballRebound + visualDt);
+    if (this.jelly && !this.stage.reducedMotion && visualDt > 0 && (impulse || scored)) this.ballRebound = 0;
+    const ballSqueeze = this.jelly ? .48 * gelRebound(this.ballRebound / .34) : 0;
+    this.ball.scale.set(1 + ballSqueeze * .5, 1 - ballSqueeze, 1 + ballSqueeze * .5);
     for (const side of [0, 1] as const) {
       const robot = state.robots[side], view = this.robots[side], speed = Math.hypot(robot.vx, robot.vy);
-      this.contactAge[side] = Math.min(.14, this.contactAge[side] + visualDt);
+      this.contactAge[side] = Math.min(contactDuration, this.contactAge[side] + visualDt);
       if (impulse && visualDt > 0 && state.kickoff === 0 && Math.hypot(state.ball.x - robot.x, state.ball.y - robot.y) < ROBOT_RADIUS + BALL_RADIUS + .10) this.contactAge[side] = 0;
       view.pose.position.set(robot.x, 0, robot.y);
       view.pose.rotation.y = Math.atan2(robot.facingX, robot.facingY);
       const target = this.stage.reducedMotion ? 0 : robot.dashLeft > 0 ? -.14 : -Math.min(1, speed / 4.6) * .035;
       view.shell.rotation.x += (target - view.shell.rotation.x) * (1 - Math.exp(-visualDt * 26));
       if (Math.abs(target - view.shell.rotation.x) < .001) view.shell.rotation.x = target;
-      view.shell.position.z = this.stage.reducedMotion ? 0 : -.035 * Math.sin(this.contactAge[side] / .14 * Math.PI);
+      if (this.jelly) {
+        const compression = this.stage.reducedMotion ? 0 : .47 * gelRebound(this.contactAge[side] / contactDuration);
+        const dash = !this.stage.reducedMotion && robot.dashLeft > 0 ? .22 : 0;
+        view.shell.scale.set(1 + compression * .48 - dash * .28, 1 - compression - dash, 1 + compression * .5 + dash);
+        view.shell.position.z = -compression * .18;
+      } else view.shell.position.z = this.stage.reducedMotion ? 0 : -.035 * Math.sin(this.contactAge[side] / .14 * Math.PI);
       view.shell.position.y = state.mode === 'over' && state.winner === side ? .09 * settle(this.goalAge / .24) : 0;
       if (!this.stage.reducedMotion && visualDt > 0) {
         const forward = robot.vx * robot.facingX + robot.vy * robot.facingY;
@@ -253,10 +314,10 @@ export class PushballView {
       for (const cap of this.goalCaps[side]) cap.material = this.stage.material(color, flash ? color : 0);
     }
     if (!fresh && !scored && !this.stage.reducedMotion && visualDt > 0) {
-      this.ball.rotation.x += (state.ball.y - this.ball.position.z) / BALL_RADIUS;
-      this.ball.rotation.z -= (state.ball.x - this.ball.position.x) / BALL_RADIUS;
+      this.ballSpin.rotation.x += (state.ball.y - this.ball.position.z) / BALL_RADIUS;
+      this.ballSpin.rotation.z -= (state.ball.x - this.ball.position.x) / BALL_RADIUS;
     }
-    this.ball.position.set(state.ball.x, BALL_RADIUS + .02, state.ball.y);
+    this.ball.position.set(state.ball.x, BALL_RADIUS * (1 - ballSqueeze) + .02, state.ball.y);
     this.ballVX = state.ball.vx;
     this.ballVZ = state.ball.vy;
     this.serial = state.goalSerial;
@@ -264,7 +325,9 @@ export class PushballView {
   }
 
   get animating() {
-    if (this.goalAge < .32 || this.contactAge[0] < .14 || this.contactAge[1] < .14) return true;
+    const contactDuration = this.jelly ? .34 : .14;
+    if (this.goalAge < .32 || this.contactAge[0] < contactDuration || this.contactAge[1] < contactDuration ||
+      this.jelly && this.ballRebound < .34) return true;
     for (const robot of this.robots) if (Math.abs(robot.shell.rotation.x) > .001) return true;
     for (const images of this.afterimages) for (const image of images) if (image.life > 0) return true;
     return false;

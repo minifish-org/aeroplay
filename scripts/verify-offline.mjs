@@ -86,6 +86,7 @@ assert.match(await readFile(join(dist, '_headers'), 'utf8'), /^\/\n\s+Cache-Cont
 assert(!assets.includes('/_headers') && !assets.includes('/_redirects'), 'Unserved deployment configuration is excluded from offline resources');
 assert(assets.includes('/')); assert(assets.includes('/models/tamev-nano/model_int8.onnx')); assert(assets.some(file => file.endsWith('.wasm'))); assert(assets.some(file => file.includes('planner.worker')));
 for (const game of games) assert(assets.some(file => new RegExp(`/${game}[^/]*\\.(?:js|png|webp)$`).test(file) || file.includes(`/previews/${game}.`)), `${game} has local precached assets`);
+for (const game of games) assert(assets.includes(`/assets/previews/${game}-jelly.jpg`), `${game} has a precached Jelly preview`);
 const files = await readdir(join(dist, 'assets')); assert(!files.some(file => /pixi|snake|tetris|maze/.test(file)), 'No deleted render/game bundles');
 const previewRequests = [];
 const overrides = new Map(), mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.jpg': 'image/jpeg', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.json': 'application/json', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream' };
@@ -239,6 +240,19 @@ try {
   assert.equal(await h.page.locator('.hub-card').count(), 8);
   await h.page.reload();
   await h.page.waitForSelector('.hub-card');
+  await h.page.getByRole('radio', { name: 'Jelly', exact: true }).check();
+  await h.page.reload();
+  await h.page.waitForFunction(() => {
+    const previews = [...document.querySelectorAll('.card-preview')];
+    return document.documentElement.dataset.theme === 'jelly' && previews.length === 8 &&
+      previews.every(image => image.src.endsWith('-jelly.jpg') && image.complete && image.naturalWidth > 0);
+  });
+  await h.page.locator('.hub-card[data-game="2048"]').click();
+  await h.page.waitForFunction(() => window.render_game_to_text && JSON.parse(window.render_game_to_text()).presentation.theme === 'jelly');
+  await h.open('hub');
+  await h.page.getByRole('radio', { name: 'Postmodern', exact: true }).check();
+  assert.equal(await h.page.evaluate(() => document.documentElement.dataset.theme), 'postmodern');
+  console.log('PASS offline theme switching, Jelly preview decoding, and fresh Jelly game mount after cold restart');
   const fixture2048 = { grid: [[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], score: 0, moves: 0 };
   for (const game of games) {
     await h.open(game, game === '2048' ? { 'aeroplay:game2048:state': fixture2048 } : undefined);

@@ -1,5 +1,6 @@
-import { BufferGeometry, CircleGeometry, Color, CurvePath, ExtrudeGeometry, Float32BufferAttribute, Fog, Group, Mesh, PlaneGeometry, QuadraticBezierCurve3, Shape, TorusGeometry, TubeGeometry, Vector3 } from 'three';
+import { BufferGeometry, CircleGeometry, Color, CurvePath, ExtrudeGeometry, Float32BufferAttribute, Fog, Group, Mesh, PlaneGeometry, QuadraticBezierCurve3, Shape, TorusGeometry, TubeGeometry, Vector3, type MeshStandardMaterial } from 'three';
 import type { Stage } from '../../core/stage';
+import { gelDrop, gelRebound } from '../../core/gel';
 import { INK, printBackdrop } from '../../core/print';
 import { LANE_WIDTH, type SkyRun } from './model';
 
@@ -17,7 +18,7 @@ export class SkyView {
   private shieldPieces: Mesh[] = [];
   private collection = new Group();
   private sun: Mesh;
-  private sea: Mesh;
+  private sea: Mesh<PlaneGeometry, MeshStandardMaterial>;
   private reliefs: Relief[] = [];
   private clouds: Cloud[] = [];
   private rows: { ring: Group; barriers: Group[] }[] = [];
@@ -31,20 +32,32 @@ export class SkyView {
   private collectionTime = 0;
   private boostBlend = 0;
   private ready = false;
+  private readonly jelly: boolean;
+  private rebound = .36;
+  private compression = 0;
+  private lane = 1;
 
   constructor(private stage: Stage) {
+    this.jelly = stage.theme === 'jelly';
     stage.framing('flight', 10.5, 10);
     printBackdrop(stage, 'air');
-    this.sea = new Mesh(new PlaneGeometry(220, 260), stage.material(0x244d70, 0, 'paper'));
+    this.sea = this.jelly ? this.makeJellyWater() : new Mesh(new PlaneGeometry(220, 260), stage.material(0x244d70, 0, 'paper'));
     this.sea.rotation.x = -Math.PI / 2;
-    this.sea.position.set(0, -1.3, -95);
+    this.sea.position.set(0, -1.3, this.jelly ? -69 : -95);
     this.sea.receiveShadow = true;
     stage.content.add(this.sea);
-    const sunMaterial = stage.material(INK.red, 0, 'paper').clone();
-    sunMaterial.fog = false;
-    this.sun = new Mesh(new CircleGeometry(17, 64), sunMaterial);
-    this.sun.position.set(26, 37, -110);
-    stage.content.add(this.sun);
+    if (this.jelly) {
+      const sun = gelDrop(stage, stage.content, 0xffae54, 17, 26, 33, -110);
+      sun.scale.z = .27;
+      sun.material.fog = false;
+      this.sun = sun;
+    } else {
+      const sunMaterial = stage.material(INK.red, 0, 'paper').clone();
+      sunMaterial.fog = false;
+      this.sun = new Mesh(new CircleGeometry(17, 64), sunMaterial);
+      this.sun.position.set(26, 37, -110);
+      stage.content.add(this.sun);
+    }
     this.buildClouds();
     this.buildRelief();
     this.buildShip();
@@ -73,7 +86,9 @@ export class SkyView {
     for (let index = 0; index < 14; index++) {
       const ring = new Group();
       for (const [radius, stroke, color, z] of [[.97, .105, INK.black, 0], [.95, .09, INK.yellow, .055]]) {
-        const hoop = new Mesh(new TorusGeometry(radius, stroke, 8, 48), stage.material(color, color === INK.yellow ? INK.yellow : 0, 'metal'));
+        if (this.jelly && color === INK.black) continue;
+        const material = this.jelly ? stage.gelMaterial(0xffbe37, 0xcf6910) : stage.material(color, color === INK.yellow ? INK.yellow : 0, 'metal');
+        const hoop = new Mesh(new TorusGeometry(radius, this.jelly ? .13 : stroke, this.jelly ? 12 : 8, 48), material);
         hoop.position.z = z;
         hoop.castShadow = hoop.receiveShadow = true;
         ring.add(hoop);
@@ -87,11 +102,12 @@ export class SkyView {
       const barriers: Group[] = [];
       for (let lane = 0; lane < 3; lane++) {
         const barrier = new Group();
-        const backing = stage.box(2.36, 2.36, .26, INK.black, .025);
+        const backing = stage.box(2.36, 2.36, this.jelly ? .46 : .26, INK.black, this.jelly ? .22 : .025);
+        if (this.jelly) backing.material = stage.gelMaterial(0xf2549d);
         barrier.add(backing);
         for (const angle of [-Math.PI / 4, Math.PI / 4]) {
-          const cross = stage.box(2.6, .38, .3, INK.red, .025);
-          cross.position.z = .22;
+          const cross = stage.box(2.6, this.jelly ? .26 : .38, .3, this.jelly ? 0x9b2468 : INK.red, this.jelly ? .065 : .025);
+          cross.position.z = this.jelly ? .30 : .22;
           cross.rotation.z = angle;
           barrier.add(cross);
         }
@@ -102,6 +118,26 @@ export class SkyView {
       stage.content.add(ring);
       this.rows.push({ ring, barriers });
     }
+  }
+
+  private makeJellyWater() {
+    const geometry = new PlaneGeometry(34, 168, 30, 30);
+    const uv = geometry.getAttribute('uv'), inks: number[] = [];
+    const smooth = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
+    for (let index = 0; index < uv.count; index++) {
+      const x = uv.getX(index), y = uv.getY(index);
+      const sides = smooth(Math.min(x, 1 - x) / .44);
+      const distance = smooth((y - .04) / .23) * smooth((1 - y) / .24);
+      inks.push(1, 1, 1, sides * distance * .65);
+    }
+    geometry.setAttribute('color', new Float32BufferAttribute(inks, 4));
+    const material = this.stage.material(0x244d70, 0, 'paper').clone();
+    material.vertexColors = true;
+    material.transparent = true;
+    material.depthWrite = false;
+    const water = new Mesh(geometry, material);
+    water.renderOrder = -2;
+    return water;
   }
 
   private plate(points: number[][], color: number, depth: number, parent: Group, x = 0, y = 0, z = 0) {
@@ -121,7 +157,7 @@ export class SkyView {
   private folded(vertices: number[][], faces: number[][], colors: number[], parent: Group) {
     const positions: number[] = [], inks: number[] = [];
     faces.forEach((face, index) => {
-      const color = new Color(colors[index % colors.length]);
+      const color = new Color(this.stage.color(colors[index % colors.length]));
       face.forEach(vertex => { positions.push(...vertices[vertex]); inks.push(color.r, color.g, color.b); });
     });
     const geometry = new BufferGeometry();
@@ -136,6 +172,20 @@ export class SkyView {
   }
 
   private buildShip() {
+    if (this.jelly) {
+      gelDrop(this.stage, this.ship, 0xd856fa, 1, 0, .16, -.08).scale.set(.46, .35, 1.06);
+      gelDrop(this.stage, this.ship, 0x63e6ed, 1, 0, .37, -.40).scale.set(.24, .18, .46);
+      for (const side of [-1, 1]) {
+        const wing = new Group();
+        const fin = gelDrop(this.stage, wing, side < 0 ? 0x9473ff : 0x9580f3, 1, side * .57, .10, .18);
+        fin.scale.set(.54, .12, .63);
+        fin.rotation.y = side * .48;
+        gelDrop(this.stage, wing, 0xfda6ea, .13, side * .98, .11, .48);
+        this.ship.add(wing);
+        this.wings.push(wing);
+      }
+      return;
+    }
     this.folded([[0, .11, -1.15], [0, .07, .75], [-.18, .08, .36], [.18, .08, .36], [0, .32, .08], [0, -.12, .18]], [[0, 2, 4], [0, 4, 3], [4, 2, 1], [4, 1, 3], [0, 5, 2], [0, 3, 5], [1, 2, 5], [1, 5, 3]], [INK.white, INK.paper, 0xc9c4af, INK.white], this.ship);
     for (const side of [-1, 1]) {
       const wing = new Group();
@@ -181,17 +231,27 @@ export class SkyView {
     for (let index = 0; index < 12; index++) {
       const group = new Group(), side = index % 2 ? 1 : -1, distance = Math.floor(index / 2);
       const width = 5.5 + distance * .8, height = 1.5 + distance * .14, depth = 1.05 + distance * .12;
-      group.add(this.cloudShape(width, height, INK.white, depth));
-      group.add(this.cloudEngraving(width, height, depth));
+      if (this.jelly) {
+        for (let drop = 0; drop < 3; drop++) {
+          const mesh = gelDrop(this.stage, group, index % 2 ? 0xb2dcfa : 0xf4b2e9, 1, (drop - 1) * width * .28, height * .2, -drop * .27);
+          mesh.scale.set(width * .20, height * (.4 + drop % 2 * .19), depth * .55);
+          mesh.castShadow = false;
+        }
+      } else {
+        group.add(this.cloudShape(width, height, INK.white, depth));
+        group.add(this.cloudEngraving(width, height, depth));
+      }
       group.position.set(side * (8 + distance * .9), -1.25 - distance * .14, -distance * 20 - (side < 0 ? 6 : 14));
       group.rotation.y = side * .13;
       group.rotation.z = side * (index % 3 - 1) * .055;
       this.stage.content.add(group);
       this.clouds.push({ group, z: group.position.z });
     }
-    const horizon = this.cloudShape(85, 6, INK.paper, 1.5);
-    horizon.position.set(0, -4, -114);
-    this.stage.content.add(horizon);
+    if (!this.jelly) {
+      const horizon = this.cloudShape(85, 6, INK.paper, 1.5);
+      horizon.position.set(0, -4, -114);
+      this.stage.content.add(horizon);
+    }
   }
 
   private buildRelief() {
@@ -202,6 +262,17 @@ export class SkyView {
     ];
     forms.forEach(([x, z, width, height], index) => {
       const side = Math.sign(x);
+      if (this.jelly) {
+        const group = new Group();
+        const face = gelDrop(this.stage, group, index % 2 ? 0xc28aeb : 0x82c9ed, 1, 0, height * .16, 0);
+        face.scale.set(width * .64, height * .49, width * .58);
+        face.rotation.z = side * (.15 + index % 2 * .13);
+        face.castShadow = false;
+        group.position.set(x + side * 2.8, -3.5, z);
+        this.stage.content.add(group);
+        this.reliefs.push({ group, face, x: group.position.x, z, index });
+        return;
+      }
       const shape = new Shape();
       shape.moveTo(-width / 2, 0);
       shape.lineTo(width / 2, 0);
@@ -221,20 +292,23 @@ export class SkyView {
 
   private chapter(sector: number) {
     const chapter = (sector - 1) % 3, color = [0x164f88, 0x254367, 0x102d51][chapter];
-    (this.stage.scene.background as Color).setHex(color);
-    this.sea.material = this.stage.material([0x244d70, 0x354f63, 0x173956][chapter], 0, 'paper');
+    this.stage.background(color, [0xdde5ff, 0xebdcfa, 0xd4e5fb][chapter]);
+    const waterColor = [0x244d70, 0x354f63, 0x173956][chapter];
+    if (this.jelly) this.sea.material.color.set(this.stage.color(waterColor));
+    else this.sea.material = this.stage.material(waterColor, 0, 'paper');
     if (this.stage.scene.fog instanceof Fog) {
-      this.stage.scene.fog.color.setHex(color);
       this.stage.scene.fog.near = 45;
       this.stage.scene.fog.far = 155;
     }
-    this.sun.position.set([26, -24, 18][chapter], [37, 34, 40][chapter], -110);
-    this.sun.scale.setScalar([1.25, 1.1, 1.4][chapter]);
+    this.sun.position.set([26, -24, 18][chapter], (this.jelly ? [32, 29, 35] : [37, 34, 40])[chapter], -110);
+    const sunSize = [1.25, 1.1, 1.4][chapter];
+    this.sun.scale.set(sunSize, sunSize, this.jelly ? sunSize * .27 : sunSize);
     this.reliefs.forEach(({ group, face, x, index }) => {
       group.position.x = x;
       group.scale.set([1, .72, 1.12][chapter], [1, 1.32, .88][chapter], 1);
       group.rotation.y = Math.sign(x) * [-.2, .1, -.4][chapter];
-      face.material = [this.stage.material(chapter === 1 && index % 3 ? INK.yellow : INK.paper, 0, 'paper'), this.stage.material(INK.black, 0, 'paper')];
+      face.material = this.jelly ? this.stage.gelMaterial([[0x82c9ed, 0xc28aeb], [0xdc87e0, 0xa294fa], [0x6ccecd, 0xaf9bf2]][chapter][index % 2])
+        : [this.stage.material(chapter === 1 && index % 3 ? INK.yellow : INK.paper, 0, 'paper'), this.stage.material(INK.black, 0, 'paper')];
     });
     this.sector = sector;
   }
@@ -251,6 +325,8 @@ export class SkyView {
       this.ship.position.y = state.mode === 'over' ? -.35 : 0;
       this.ship.rotation.x = state.mode === 'over' ? .3 : .04;
       this.ship.scale.setScalar(1);
+      this.rebound = .36;
+      this.lane = state.lane;
       if (this.ready) this.stage.tween(this.ship, { y: this.ship.position.y, rx: this.ship.rotation.x, scale: 1 }, 'settle', 0);
       this.ready = true;
     }
@@ -259,17 +335,29 @@ export class SkyView {
       // A new sector lifts the ship: the flight itself never stops.
       this.sectorTime = this.stage.reducedMotion ? 0 : .5;
     }
-    if (!fresh && state.rings > this.rings && !this.stage.reducedMotion) {
+    const collected = !fresh && state.rings > this.rings;
+    const hit = !fresh && state.shield < this.lastShield;
+    if (collected && !this.stage.reducedMotion) {
       this.collectionTime = .24;
       this.collection.position.set(state.x, 1.22, ENCOUNTER_Z);
       this.collection.scale.setScalar(1);
       this.stage.tween(this.collection, { scale: 1.25 }, 'score', .24);
     }
-    if (!fresh && state.shield < this.lastShield && !this.stage.reducedMotion) this.shieldBreak = .24;
+    if (hit && !this.stage.reducedMotion) this.shieldBreak = .24;
     this.rings = state.rings;
     this.lastShield = state.shield;
     const visualDt = state.mode === 'paused' ? 0 : dt;
     const boost = Number(state.boost > 0);
+    if (this.jelly) {
+      if (!fresh && !this.stage.reducedMotion && (hit || collected || state.lane !== this.lane || boost && !this.boostBlend)) {
+        this.rebound = 0;
+        this.compression = hit ? .58 : state.lane !== this.lane ? .34 : .43;
+      }
+      this.lane = state.lane;
+      this.rebound = this.stage.reducedMotion ? .36 : Math.min(.36, this.rebound + visualDt);
+      const squeeze = this.compression * gelRebound(this.rebound / .36);
+      this.ship.scale.set(1 + squeeze * .62, 1 - squeeze, 1 + squeeze * .32);
+    }
     this.boostBlend = this.stage.reducedMotion ? boost : this.boostBlend + (boost - this.boostBlend) * (1 - Math.exp(-visualDt * 24));
     this.collectionTime = Math.max(0, this.collectionTime - visualDt);
     this.shieldBreak = Math.max(0, this.shieldBreak - visualDt);
@@ -308,4 +396,6 @@ export class SkyView {
       if (state.mode === 'playing') this.stage.tween(this.ship, { y: 0, rx: .04 }, 'settle', .23);
     }
   }
+
+  get animating() { return this.jelly && this.rebound < .36; }
 }

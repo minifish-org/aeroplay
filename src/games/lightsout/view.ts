@@ -1,4 +1,5 @@
 import { Color, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SphereGeometry, TorusGeometry } from 'three';
+import { gelSpring } from '../../core/gel';
 import type { Stage } from '../../core/stage';
 import { INK, printBackdrop } from '../../core/print';
 import type { LightsModel } from './model';
@@ -10,21 +11,27 @@ const ease = (value: number) => { const t = Math.max(0, Math.min(1, value)); ret
 type Lamp = { cap: Mesh; material: MeshStandardMaterial; hint: Group; scale: number; level: number; from: number; to: number; age: number; fromZ: number };
 
 export function createView(stage: Stage, model: LightsModel) {
+  const jelly = stage.theme === 'jelly';
+  const restHeight = jelly ? .28 : .14;
+  const duration = jelly ? .36 : .30;
   stage.framing('board', 6.5, 6.5);
   stage.relief(32);
   printBackdrop(stage, 'night');
-  const base = stage.box(6.3, 6.3, .48, INK.black, .045);
+  const base = stage.box(6.3, 6.3, .48, jelly ? 0x8c6bc7 : INK.black, jelly ? .18 : .045);
   base.position.z = -.37;
-  const panel = stage.box(6.22, 6.22, .13, INK.blue, .025);
-  panel.material = stage.material(INK.blue, 0, 'paint');
+  const panelColor = jelly ? 0xd6c9fa : INK.blue;
+  const panel = stage.box(6.22, 6.22, .13, panelColor, .025);
+  panel.material = stage.material(panelColor, 0, 'paint');
   panel.position.z = -.065;
   stage.content.add(base, panel);
   const socketGeometry = new CylinderGeometry(.49, .49, .12, 48);
   socketGeometry.rotateX(Math.PI / 2);
-  const capGeometry = new SphereGeometry(.39, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2);
+  const capGeometry = new SphereGeometry(jelly ? .415 : .39, 40, 20, 0, Math.PI * 2, 0, jelly ? Math.PI : Math.PI / 2);
   capGeometry.rotateX(Math.PI / 2);
-  const rimGeometry = new TorusGeometry(.428, .029, 12, 48);
-  const dark = new Color(INK.black), light = new Color(INK.yellow);
+  const rimGeometry = new TorusGeometry(jelly ? .457 : .428, jelly ? .034 : .029, 12, 48);
+  const dark = new Color(jelly ? 0x6632a8 : stage.color(INK.black));
+  const light = new Color(jelly ? 0xffba1f : stage.color(INK.yellow));
+  const connectorColor = jelly ? 0xa78edc : INK.yellow;
   const board = new Group();
   stage.content.add(board);
   let size = 0, lamps: Lamp[] = [];
@@ -32,37 +39,38 @@ export function createView(stage: Stage, model: LightsModel) {
   const build = (next: number) => {
     size = next;
     board.clear();
+    lamps.forEach(lamp => lamp.material.dispose());
     const spacing = SPAN / size, scale = spacing / UNIT, cells = size * size;
     const point = (cell: number) => ({ x: (cell % size - (size - 1) / 2) * spacing, y: ((size - 1) / 2 - Math.floor(cell / size)) * spacing });
     for (let cell = 0; cell < cells; cell++) {
       const p = point(cell);
       if (cell % size < size - 1) {
-        const connector = stage.tile(p.x + spacing / 2, p.y, .25 * scale, .022 * scale, INK.yellow, .018 * scale);
+        const connector = stage.tile(p.x + spacing / 2, p.y, .25 * scale, .022 * scale, connectorColor, .018 * scale);
         connector.position.z = .025;
         board.add(connector);
       }
       if (cell < cells - size) {
-        const connector = stage.tile(p.x, p.y - spacing / 2, .022 * scale, .25 * scale, INK.yellow, .018 * scale);
+        const connector = stage.tile(p.x, p.y - spacing / 2, .022 * scale, .25 * scale, connectorColor, .018 * scale);
         connector.position.z = .025;
         board.add(connector);
       }
     }
     lamps = Array.from({ length: cells }, (_, cell) => {
       const p = point(cell);
-      const socket = new Mesh(socketGeometry, stage.material(INK.black, 0, 'paint'));
+      const socket = new Mesh(socketGeometry, stage.material(jelly ? 0xc1aaf4 : INK.black, 0, 'paint'));
       socket.position.set(p.x, p.y, .08);
       socket.castShadow = socket.receiveShadow = true;
       socket.userData.input = cell;
       socket.scale.setScalar(scale);
       const material = stage.material(INK.black, 0, 'ceramic').clone();
-      material.roughness = .36;
       material.emissive.copy(light);
       const cap = new Mesh(capGeometry, material);
-      cap.scale.set(scale, scale, .36 * scale);
-      cap.position.set(p.x, p.y, .14);
-      cap.castShadow = cap.receiveShadow = true;
+      cap.scale.set(scale, scale, (jelly ? .73 : .36) * scale);
+      cap.position.set(p.x, p.y, restHeight);
+      cap.castShadow = !jelly;
+      cap.receiveShadow = true;
       cap.userData.input = cell;
-      const rim = new Mesh(rimGeometry, stage.material(INK.yellow, 0, 'metal'));
+      const rim = new Mesh(rimGeometry, stage.material(jelly ? 0xffe7f7 : INK.yellow, 0, 'metal'));
       rim.position.set(p.x, p.y, .165);
       rim.castShadow = rim.receiveShadow = true;
       rim.userData.input = cell;
@@ -77,7 +85,7 @@ export function createView(stage: Stage, model: LightsModel) {
       hint.scale.setScalar(scale);
       hint.visible = false;
       board.add(socket, cap, rim, hint);
-      return { cap, material, hint, scale, level: model.board[cell], from: model.board[cell], to: model.board[cell], age: 1, fromZ: .14 };
+      return { cap, material, hint, scale, level: model.board[cell], from: model.board[cell], to: model.board[cell], age: 1, fromZ: restHeight };
     });
     stage.gridBounds(size, size, SPAN, SPAN);
     signature = '';
@@ -127,14 +135,22 @@ export function createView(stage: Stage, model: LightsModel) {
     lamps.forEach(lamp => {
       lamp.age = stage.reducedMotion ? 1 : Math.min(1, lamp.age + Math.max(0, dt));
       lamp.level = lamp.from + (lamp.to - lamp.from) * ease((lamp.age - .04) / .12);
-      const press = lamp.age < .07 ? ease(lamp.age / .07) : 1 - ease((lamp.age - .07) / .21);
-      lamp.cap.position.z = lamp.age < .07 ? lamp.fromZ + (.04 - lamp.fromZ) * press : .14 - .10 * press;
+      const contact = ease(lamp.age / .07);
+      if (jelly) {
+        const squash = lamp.age < .07 ? contact : 1 - gelSpring((lamp.age - .07) / (duration - .07));
+        const lift = Math.max(0, -squash) * .30 * lamp.scale;
+        lamp.cap.position.z = restHeight - .095 * squash * lamp.scale + lift + (lamp.fromZ - restHeight) * (1 - contact);
+        lamp.cap.scale.set(lamp.scale * (1 + .16 * squash), lamp.scale * (1 + .16 * squash), lamp.scale * (.73 - .48 * squash));
+      } else {
+        const press = lamp.age < .07 ? contact : 1 - ease((lamp.age - .07) / .21);
+        lamp.cap.position.z = lamp.age < .07 ? lamp.fromZ + (.04 - lamp.fromZ) * press : .14 - .10 * press;
+      }
       lamp.material.color.copy(dark).lerp(light, lamp.level);
-      lamp.material.emissiveIntensity = lamp.level * .12;
+      lamp.material.emissiveIntensity = lamp.level * (jelly ? .29 : .12);
     });
   };
   return Object.assign(draw, {
-    active: () => lamps.some(lamp => lamp.age < .30),
-    inspect: () => ({ active: lamps.some(lamp => lamp.age < .30), size, levels: lamps.map(lamp => lamp.level), heights: lamps.map(lamp => lamp.cap.position.z) })
+    active: () => lamps.some(lamp => lamp.age < duration),
+    inspect: () => ({ active: lamps.some(lamp => lamp.age < duration), size, levels: lamps.map(lamp => lamp.level), heights: lamps.map(lamp => lamp.cap.position.z) })
   });
 }

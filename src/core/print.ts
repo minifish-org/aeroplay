@@ -1,4 +1,4 @@
-import { CanvasTexture, CircleGeometry, Color, Group, Mesh, PlaneGeometry, Shape, ShapeGeometry, SRGBColorSpace } from 'three';
+import { CanvasTexture, CircleGeometry, Group, Mesh, PlaneGeometry, Shape, ShapeGeometry, SRGBColorSpace } from 'three';
 import type { Stage } from './stage';
 
 export const INK = {
@@ -41,9 +41,8 @@ export function printBackdrop(stage: Stage, kind: PrintKind) {
   stage.content.add(group);
   const dark = kind === 'night' || kind === 'wind' || kind === 'air' || kind === 'harbor';
   const background = kind === 'night' ? INK.night : dark ? INK.blue : INK.paper;
-  (stage.scene.background as Color).setHex(background);
-  if (stage.scene.fog) stage.scene.fog.color.setHex(background);
-  if (kind === 'air') return group;
+  stage.background(background);
+  if (stage.theme === 'jelly' || kind === 'air') return group;
 
   const plane = new Mesh(new PlaneGeometry(160, 160), stage.material(background));
   plane.position.z = -.68;

@@ -20,6 +20,8 @@ Preview the production build with `npm run preview -- --host 127.0.0.1`. Service
 
 Choose a preview card on the hub. The scene fills the available screen, with scores and core actions above it. More holds occasional actions and Watch. Brief first-play tips disappear after input; the first three Cargo islands introduce their mechanics. Results sit below or beside the visible board. Phone controls reserve their own space; MacBook uses keyboard and mouse.
 
+Choose **Postmodern** or **Jelly** at the top of the hub. Postmodern is the default. Jelly gives all eight games translucent 3D candy shapes, with squash and rebound on actions such as merging, tapping, pushing, and dashing. Background shapes drift and wobble. Reduced motion settles both the pieces and the background immediately. The themes and both sets of previews work offline, and changing themes preserves saved runs.
+
 | Game | iPhone | MacBook | Game actions |
 | --- | --- | --- | --- |
 | 2048 | Swipe | Arrow keys; Z to undo | Undo, Restart |

@@ -1,5 +1,6 @@
 import { CylinderGeometry, Group, Mesh } from 'three';
 import type { Stage } from '../../core/stage';
+import { gelDrop, gelRebound } from '../../core/gel';
 import { disposePrintBackdrop, INK, printBackdrop } from '../../core/print';
 import { cargoCorner, type CargoRun } from './model';
 
@@ -45,8 +46,10 @@ export class CargoView {
   private rejection = .16;
   private rejectX = 0;
   private rejectZ = 0;
+  private readonly jelly: boolean;
 
   constructor(private stage: Stage) {
+    this.jelly = stage.theme === 'jelly';
     stage.content.add(this.world, this.hint);
     this.box(.35, .04, .065, INK.red, this.hint, -.11).rotation.y = -.65;
     this.box(.35, .04, .065, INK.red, this.hint, .11).rotation.y = .65;
@@ -75,6 +78,11 @@ export class CargoView {
     return mesh;
   }
 
+  private parcelMaterial(corner: boolean) {
+    return this.jelly ? this.stage.gelMaterial(corner ? 0xf6458d : 0xa350ea)
+      : this.stage.material(corner ? 0xb78149 : 0xb28c4d, 0, 'paper');
+  }
+
   private x(cell: number, model: CargoRun) { return cell % model.board.width - (model.board.width - 1) / 2; }
   private z(cell: number, model: CargoRun) { return Math.floor(cell / model.board.width) - (model.board.height - 1) / 2; }
 
@@ -96,15 +104,24 @@ export class CargoView {
     this.stage.framing('island', width + .9, height + 1.1);
     if (this.backdrop) disposePrintBackdrop(this.backdrop);
     this.backdrop = printBackdrop(this.stage, 'harbor');
-    this.box(width + .18, .53, height + .18, INK.black, this.world, 0, -.415);
+    const plinth = this.box(width + .18, .53, height + .18, INK.black, this.world, 0, -.415);
+    if (this.jelly) plinth.material = this.stage.gelMaterial(0xbd81ed);
     this.box(width + .09, .15, height + .09, INK.paper, this.world, 0, -.075, 0, 'paper');
     for (let cell = 0; cell < width * height; cell++) {
       const x = this.x(cell, model), z = this.z(cell, model);
       if (floor.includes(cell)) {
         this.box(.973, .035, .973, cell % 5 ? INK.paper : 0xdfd1b3, this.world, x, .0175, z, 'paper');
       } else {
-        this.box(.965, .35, .965, INK.black, this.world, x, .21, z);
-        this.box(.91, .035, .91, 0x454944, this.world, x, .402, z);
+        if (this.jelly) {
+          const color = cell % 2 ? 0x907de7 : 0x7463d5;
+          const wall = this.stage.box(.965, .43, .965, color, .15);
+          wall.material = this.stage.gelMaterial(color);
+          wall.position.set(x, .235, z);
+          this.world.add(wall);
+        } else {
+          this.box(.965, .35, .965, INK.black, this.world, x, .21, z);
+          this.box(.91, .035, .91, 0x454944, this.world, x, .402, z);
+        }
       }
       if (goals.includes(cell)) {
         const brackets: Mesh[] = [];
@@ -133,13 +150,26 @@ export class CargoView {
     for (const _cell of model.state.crates) {
       const root = new Group(), shell = new Group();
       root.add(shell);
-      const body = this.box(.72, .67, .72, 0xb28c4d, shell, 0, .37, 0, 'paper');
-      this.box(.69, .025, .69, 0xdbb678, shell, 0, .718, 0, 'paper');
-      for (const side of [-1, 1]) {
-        this.box(.70, .033, .04, 0x715b37, shell, 0, .744, side * .31, 'paper');
-        this.box(.04, .033, .70, 0x715b37, shell, side * .31, .744, 0, 'paper');
-        this.box(.83, .022, .04, 0x715b37, shell, 0, .755, 0, 'paper').rotation.y = side * Math.PI / 4;
-        this.box(.58, .04, .024, 0x715b37, shell, 0, .37, .372, 'paper').rotation.z = side * Math.PI / 4;
+      const body = this.jelly ? this.stage.box(.75, .70, .75, 0xa350ea, .21)
+        : this.box(.72, .67, .72, 0xb28c4d, shell, 0, .37, 0, 'paper');
+      if (this.jelly) {
+        body.material = this.parcelMaterial(false);
+        body.position.y = .36;
+        shell.add(body);
+        for (const [x, y, z, r] of [[-.14, .50, -.06, .084], [.13, .44, .14, .101], [.11, .55, -.11, .054]]) {
+          const pearl = this.stage.shape('sphere', r, 0xffdaec);
+          pearl.castShadow = false;
+          pearl.position.set(x, y, z);
+          shell.add(pearl);
+        }
+      } else {
+        this.box(.69, .025, .69, 0xdbb678, shell, 0, .718, 0, 'paper');
+        for (const side of [-1, 1]) {
+          this.box(.70, .033, .04, 0x715b37, shell, 0, .744, side * .31, 'paper');
+          this.box(.04, .033, .70, 0x715b37, shell, side * .31, .744, 0, 'paper');
+          this.box(.83, .022, .04, 0x715b37, shell, 0, .755, 0, 'paper').rotation.y = side * Math.PI / 4;
+          this.box(.58, .04, .024, 0x715b37, shell, 0, .37, .372, 'paper').rotation.z = side * Math.PI / 4;
+        }
       }
       const stamp = this.receipt(shell);
       stamp.position.set(.17, .78, .17);
@@ -158,16 +188,23 @@ export class CargoView {
   private buildMargins() {
     this.crane = new Group();
     this.world.add(this.crane);
-    this.box(.20, 2.2, .24, INK.black, this.crane, 0, .45);
-    this.box(2.0, .15, .20, INK.black, this.crane, .64, 1.52).rotation.z = -.19;
+    const pier = this.box(.20, 2.2, .24, INK.black, this.crane, 0, .45);
+    const beam = this.box(2.0, .15, .20, INK.black, this.crane, .64, 1.52);
+    beam.rotation.z = -.19;
     this.box(.023, .85, .023, INK.black, this.crane, 1.5, 1.0);
     this.box(.34, .37, .34, 0xb28c4d, this.crane, 1.5, .45, 0, 'paper');
     this.boat = new Group();
     this.world.add(this.boat);
-    this.box(.76, .22, 2.55, INK.black, this.boat, 0, -.35);
-    this.box(.64, .12, 2.30, INK.paper, this.boat, 0, -.19);
-    this.box(.5, .32, .65, INK.red, this.boat, 0, .03, .38);
+    const hull = this.box(.76, .22, 2.55, INK.black, this.boat, 0, -.35);
+    const deck = this.box(.64, .12, 2.30, INK.paper, this.boat, 0, -.19);
+    const cabin = this.box(.5, .32, .65, INK.red, this.boat, 0, .03, .38);
     this.box(.18, .55, .18, INK.black, this.boat, 0, .45, .42);
+    if (this.jelly) {
+      pier.material = beam.material = this.stage.gelMaterial(0x956ae7);
+      hull.material = this.stage.gelMaterial(0xe15baf);
+      deck.material = this.stage.gelMaterial(0xfea3d4);
+      cabin.material = this.stage.gelMaterial(0xf16ba8);
+    }
     // Margin silhouettes never cast across the puzzle cells.
     this.crane.traverse(mesh => { mesh.castShadow = false; });
     this.boat.traverse(mesh => { mesh.castShadow = false; });
@@ -179,6 +216,26 @@ export class CargoView {
     this.legs = [];
     this.arms = [];
     this.courier.add(this.body);
+    if (this.jelly) {
+      const color = 0x17b6a2;
+      gelDrop(this.stage, this.body, color, .35, 0, .51, 0).scale.set(1.05, 1.22, .88);
+      gelDrop(this.stage, this.body, 0x77dfcd, .22, 0, .84, -.075).scale.set(1.15, .52, 1.04);
+      for (const x of [-.135, .135]) {
+        const eye = this.stage.shape('sphere', .056, INK.black);
+        eye.position.set(x, .721, .258);
+        this.body.add(eye);
+        const arm = new Group(), leg = new Group();
+        arm.position.set(x * 2.4, .56, .09);
+        leg.position.set(x, .21, 0);
+        gelDrop(this.stage, arm, color, .12, 0, -.13, .03).scale.set(.75, 1.42, 1);
+        gelDrop(this.stage, leg, color, .14, 0, -.08, .035).scale.set(.88, .75, 1.42);
+        this.body.add(arm, leg);
+        this.arms.push(arm);
+        this.legs.push(leg);
+      }
+      this.world.add(this.courier);
+      return;
+    }
     for (const x of [-.11, .11]) {
       const hip = new Group();
       hip.position.set(x, .30, 0);
@@ -231,10 +288,10 @@ export class CargoView {
       parcel.moved = transition && cell !== this.cells[index];
       parcel.docked = model.board.goals.includes(cell);
       parcel.arriving = forward && parcel.moved && parcel.docked;
-      parcel.body.material = this.stage.material(cargoCorner(model.board, cell) ? 0xb78149 : 0xb28c4d, 0, 'paper');
+      parcel.body.material = this.parcelMaterial(cargoCorner(model.board, cell));
       receipt ||= parcel.arriving;
     });
-    this.lifetime = this.duration + (receipt ? .24 : this.pushing ? .08 : 0);
+    this.lifetime = this.jelly ? this.pushing ? .40 : .34 : this.duration + (receipt ? .24 : this.pushing ? .08 : 0);
     this.elapsed = transition && !this.stage.reducedMotion ? 0 : this.lifetime;
     this.rejection = .16;
     this.state = model.state;
@@ -262,12 +319,21 @@ export class CargoView {
     this.legs[0].rotation.x = stride * .40;
     this.legs[1].rotation.x = -stride * .40;
     this.arms.forEach(arm => { arm.position.z = .09 + reach * .22; arm.rotation.x = -.18 - reach * .62; });
-    const receipt = settle((this.elapsed - this.duration) / .24);
+    if (this.jelly) {
+      const bounce = this.stage.reducedMotion ? 0 : gelRebound(this.elapsed / this.lifetime) * (this.pushing ? .41 : .30);
+      this.body.scale.set(1 + bounce * .5, 1 - bounce, 1 + bounce * .54);
+    }
+    const receipt = settle((this.elapsed - this.duration) / (this.jelly ? .12 : .24));
     this.crates.forEach(parcel => {
       parcel.root.position.set(parcel.fromX + (parcel.toX - parcel.fromX) * travel, 0, parcel.fromZ + (parcel.toZ - parcel.fromZ) * travel);
       const weight = parcel.moved ? Math.sin(step * Math.PI) * .018 : 0;
       parcel.shell.rotation.x = -(parcel.toZ - parcel.fromZ) * weight;
       parcel.shell.rotation.z = (parcel.toX - parcel.fromX) * weight;
+      if (this.jelly) {
+        const compression = parcel.moved && !this.stage.reducedMotion
+          ? (parcel.arriving ? .58 : .43) * gelRebound((this.elapsed - .095) / (this.lifetime - .095)) : 0;
+        parcel.shell.scale.set(1 + compression * .48, 1 - compression, 1 + compression * .45);
+      }
       parcel.stamp.visible = parcel.docked && (!parcel.arriving || receipt > 0);
       parcel.stamp.scale.setScalar(parcel.arriving ? Math.max(.001, receipt) : 1);
     });

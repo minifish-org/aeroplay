@@ -1,9 +1,27 @@
 import { games } from '../games/registry';
 import { load, namespace } from '../core/storage';
+import { setTheme, themePreference, type Theme } from '../core/theme';
 export function mountHub(root: HTMLElement) {
-  root.innerHTML = '<main class="hub"><header><h1>aero<span>play</span></h1><span class="offline-state" role="status"></span></header><div class="hub-grid"></div></main>';
+  root.innerHTML = `<main class="hub"><header><h1>aero<span>play</span></h1><div class="hub-tools">
+    <span class="offline-state" role="status"></span>
+    <fieldset class="theme-picker"><legend>Theme</legend>
+      <label><input type="radio" name="theme" value="postmodern"><span>Postmodern</span></label>
+      <label><input type="radio" name="theme" value="jelly"><span>Jelly</span></label>
+    </fieldset>
+  </div></header><div class="hub-grid"></div></main>`;
   document.title = 'AeroPlay';
   const grid = root.querySelector<HTMLElement>('.hub-grid')!, last = load('last-game', '2048');
+  const previews = new Map<string, { image: HTMLImageElement; media: HTMLElement }>();
+  function showPreviews(theme: Theme) {
+    for (const [id, { image, media }] of previews) {
+      const source = '/assets/previews/' + id + (theme === 'jelly' ? '-jelly' : '') + '.jpg';
+      image.src = source;
+      if (theme === 'jelly')
+        media.style.setProperty('--preview-fill', `url(${source})`);
+      else
+        media.style.removeProperty('--preview-fill');
+    }
+  }
   function layout() { const phone = Math.min(innerWidth, innerHeight) <= 700, columns = phone && innerHeight > innerWidth ? 2 : 4; grid.style.setProperty('--columns', String(columns)); grid.style.setProperty('--rows', String(8 / columns)); }
   layout();
   window.addEventListener('resize', layout);
@@ -29,9 +47,12 @@ export function mountHub(root: HTMLElement) {
     card.dataset.game = entry.id;
     card.style.setProperty('--accent', entry.accent);
     const image = document.createElement('img');
-    image.src = '/assets/previews/' + entry.id + '.jpg';
     image.alt = '';
     image.className = 'card-preview';
+    const media = document.createElement('div');
+    media.className = 'card-media';
+    media.append(image);
+    previews.set(entry.id, { image, media });
     const title = document.createElement('strong');
     title.textContent = entry.name;
     const value = document.createElement('span');
@@ -44,12 +65,24 @@ export function mountHub(root: HTMLElement) {
     edition.textContent = String(index + 1).padStart(2, '0');
     edition.setAttribute('aria-hidden', 'true');
     caption.append(title, value, edition);
-    card.append(image, caption);
+    card.append(media, caption);
     if (entry.id === last)
       card.dataset.last = 'true';
     card.addEventListener('click', () => { location.hash = entry.id; });
     grid.append(card);
   }
+  const theme = themePreference();
+  showPreviews(theme);
+  root.querySelectorAll<HTMLInputElement>('.theme-picker input').forEach(choice => {
+    choice.checked = choice.value === theme;
+    choice.addEventListener('change', () => {
+      if (!choice.checked)
+        return;
+      const selection = choice.value === 'jelly' ? 'jelly' : 'postmodern';
+      setTheme(selection);
+      showPreviews(selection);
+    });
+  });
   if (import.meta.env.PROD && 'serviceWorker' in navigator)
     void navigator.serviceWorker.ready.then(() => { const state = root.querySelector('.offline-state'); if (state)
       state.textContent = 'Offline ready'; });

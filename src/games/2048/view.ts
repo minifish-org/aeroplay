@@ -1,4 +1,5 @@
 import { Group } from 'three';
+import { gelSpring } from '../../core/gel';
 import type { Stage } from '../../core/stage';
 import { INK, printBackdrop } from '../../core/print';
 import type { MergeModel, TileChange } from './model';
@@ -7,22 +8,26 @@ const point = (cell: number) => ({ x: (cell % 4 - 1.5) * 1.5, y: (1.5 - Math.flo
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const ease = (value: number) => { const t = clamp(value); return t * t * (3 - 2 * t); };
 const colors = [INK.paper, INK.paper, INK.yellow, INK.yellow, INK.red, INK.red, INK.black];
+const jellyColors = [0x55c3ed, 0xf684c7, 0xffb942, 0x4cd9a3, 0xb989fa, 0xff9078, 0x8d7bed, 0xf07ab4, 0xffa349];
 const css = (ink: number) => '#' + ink.toString(16).padStart(6, '0');
 
 export function createView(stage: Stage, model: MergeModel) {
+  const jelly = stage.theme === 'jelly';
+  const moveDuration = jelly ? .39 : .33;
   stage.framing('board', 6.6, 6.6);
-  stage.relief(30);
+  stage.relief(jelly ? 25 : 30);
   printBackdrop(stage, 'numbers');
   const frame = new Group();
   stage.content.add(frame);
-  const base = stage.box(6.4, 6.4, .48, INK.black, .045);
+  const base = stage.box(6.4, 6.4, .48, jelly ? 0x9f85dc : INK.black, jelly ? .18 : .045);
   base.position.z = -.37;
-  const paper = stage.box(6.32, 6.32, .13, INK.paper, .025);
-  paper.material = stage.material(INK.paper, 0, 'paper');
+  const trayColor = jelly ? 0xffe7f8 : INK.paper;
+  const paper = stage.box(6.32, 6.32, jelly ? .16 : .13, trayColor, .025);
+  paper.material = stage.material(trayColor, 0, 'paper');
   paper.position.z = -.065;
   frame.add(base, paper);
   for (const [x, y, w, h] of [[0, 3.06, 6.12, .025], [0, -3.06, 6.12, .025], [-3.06, 0, .025, 6.12], [3.06, 0, .025, 6.12]]) {
-    const edge = stage.box(w, h, .025, INK.black, .003);
+    const edge = stage.box(w, h, .025, jelly ? 0xdca5e8 : INK.black, .003);
     edge.position.set(x, y, .025);
     frame.add(edge);
   }
@@ -30,21 +35,24 @@ export function createView(stage: Stage, model: MergeModel) {
 
   function plate() {
     const group = new Group();
-    const face = stage.box(1.34, 1.34, .35, INK.paper, .045);
+    const width = jelly ? 1.32 : 1.34;
+    const face = stage.box(width, width, jelly ? .52 : .35, INK.paper, jelly ? .20 : .045);
     face.material = stage.material(INK.paper, 0, 'ceramic');
-    const edge = stage.box(1.345, 1.345, .035, INK.black, .012);
+    const edge = stage.box(jelly ? 1.17 : 1.345, jelly ? 1.17 : 1.345, .035, jelly ? 0xfaf0ff : INK.black, .012);
     edge.position.z = -.145;
     const label = stage.label('', 1.15, css(INK.black), .82);
-    label.position.set(0, .005, .183);
+    label.position.set(0, .005, jelly ? .269 : .183);
     group.add(edge, face, label);
     frame.add(group);
     return { group, face, label, value: 0 };
   }
   function ink(tile: ReturnType<typeof plate>, value: number) {
     tile.value = value;
-    const color = colors[Math.min(colors.length - 1, Math.max(0, Math.log2(value) - 1))];
+    const palette = jelly ? jellyColors : colors;
+    const color = palette[Math.min(palette.length - 1, Math.max(0, Math.log2(value) - 1))];
     tile.face.material = stage.material(color, 0, 'ceramic');
-    const textColor = css(color === INK.black || color === INK.red ? INK.paper : INK.black);
+    const lightText = !jelly && (color === INK.black || color === INK.red);
+    const textColor = css(lightText ? INK.paper : INK.black);
     if (tile.label.userData.label.color !== textColor) {
       tile.label.userData.label.color = textColor;
       tile.label.userData.text = undefined;
@@ -52,8 +60,9 @@ export function createView(stage: Stage, model: MergeModel) {
     stage.text(tile.label, String(value));
   }
   const tiles = Array.from({ length: 16 }, (_, cell) => {
-    const p = point(cell), well = stage.box(1.40, 1.40, .04, 0xc6bda9, .015);
-    well.material = stage.material(0xc6bda9, 0, 'paper');
+    const wellColor = jelly ? (cell % 2 === Math.floor(cell / 4) % 2 ? 0xe6cdf9 : 0xe3ddfb) : 0xc6bda9;
+    const p = point(cell), well = stage.box(1.40, 1.40, jelly ? .10 : .04, wellColor, .015);
+    well.material = stage.material(wellColor, 0, 'paper');
     well.position.set(p.x, p.y, .03);
     frame.add(well);
     return plate();
@@ -146,13 +155,18 @@ export function createView(stage: Stage, model: MergeModel) {
       initialized = true;
     }
     if (!moving) return;
-    elapsed = Math.min(.33, elapsed + Math.max(0, dt));
+    elapsed = Math.min(moveDuration, elapsed + Math.max(0, dt));
     // Pausing stops visual time, so settle the current move before the loop sleeps.
-    if (stage.reducedMotion || model.mode === 'paused') elapsed = .33;
+    if (stage.reducedMotion || model.mode === 'paused') elapsed = moveDuration;
     const travel = ease(elapsed / .18);
     ghosts.forEach(ghost => {
       if (!ghost.group.visible) return;
       ghost.group.position.set(ghost.from.x + (ghost.to.x - ghost.from.x) * travel, ghost.from.y + (ghost.to.y - ghost.from.y) * travel, ghost.from.z + (.24 - ghost.from.z) * travel);
+      if (jelly && Math.hypot(ghost.to.x - ghost.from.x, ghost.to.y - ghost.from.y) > .05) {
+        const stretch = Math.sin(Math.PI * travel);
+        const horizontal = Math.abs(ghost.to.x - ghost.from.x) > Math.abs(ghost.to.y - ghost.from.y);
+        ghost.group.scale.set(1 + (horizontal ? .12 : -.08) * stretch, 1 + (horizontal ? -.08 : .12) * stretch, 1 - .20 * stretch);
+      }
       ghost.group.visible = elapsed < .18;
     });
     tiles.forEach((tile, cell) => {
@@ -160,17 +174,32 @@ export function createView(stage: Stage, model: MergeModel) {
       const isSpawn = !reversing && cell === model.spawned;
       tile.group.visible = elapsed >= (isSpawn ? .23 : .18) || !ghosts.some(ghost => ghost.cell === cell);
       if (isSpawn) {
-        const arrival = ease((elapsed - .23) / .10);
         tile.group.visible = elapsed >= .23;
+        if (jelly) {
+          const landing = ease((elapsed - .23) / .06);
+          const squash = landing < 1 ? landing : 1 - gelSpring((elapsed - .29) / .10);
+          const grow = .55 + .45 * landing;
+          tile.group.position.z = .24 + .40 * (1 - landing) - .12 * squash;
+          tile.group.scale.set(grow + .11 * squash, grow + .11 * squash, grow - .48 * squash);
+          return;
+        }
+        const arrival = ease((elapsed - .23) / .10);
         tile.group.position.z = .24 + .40 * (1 - arrival);
         tile.group.scale.setScalar(.4 + .6 * arrival);
       } else if (merged.has(cell)) {
+        if (jelly) {
+          const squash = elapsed < .219 ? ease((elapsed - .18) / .039) : 1 - gelSpring((elapsed - .219) / .171);
+          tile.group.position.z = .24 - .11 * squash + Math.max(0, -squash) * .19;
+          tile.group.scale.set(1 + .12 * squash, 1 + .12 * squash, 1 - .58 * squash);
+          return;
+        }
         const press = elapsed < .24 ? ease((elapsed - .18) / .06) : 1 - ease((elapsed - .24) / .09);
         tile.group.position.z = .24 - .075 * press;
-        tile.group.scale.set(1 + .026 * press, 1 + .026 * press, 1 - .12 * press);
+        const spread = 1 + .026 * press;
+        tile.group.scale.set(spread, spread, 1 - .12 * press);
       }
     });
-    if (elapsed >= (reversing ? .18 : .33)) {
+    if (elapsed >= (reversing ? .18 : moveDuration)) {
       moving = false;
       ghosts.forEach(({ group }) => { group.visible = false; });
       tiles.forEach(({ group }, cell) => { group.visible = !!values[cell]; group.position.z = .24; group.scale.setScalar(1); });

@@ -1,6 +1,9 @@
-import { ACESFilmicToneMapping, CanvasTexture, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer, BufferGeometry, Material } from 'three';
+import { ACESFilmicToneMapping, CanvasTexture, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer, BufferGeometry, Material } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GelMaterial, gelSpring } from './gel';
+import { JellyBackdrop } from './jelly';
 import { paperTexture } from './print';
+import { jellyColor, jellyTextColor, themePreference, type Theme } from './theme';
 export type Preset = 'board' | 'island' | 'flight' | 'arena';
 export type Easing = 'entry' | 'score' | 'failure' | 'settle';
 export type Finish = 'paper' | 'paint' | 'ceramic' | 'metal';
@@ -26,16 +29,23 @@ type Tween = {
 };
 const durations = { entry: .32, score: .24, failure: .28, settle: .36 };
 const ease = (t: number, type: Easing) => type === 'score' ? 1 + 2.1 * (t - 1) ** 3 + 1.1 * (t - 1) ** 2 : type === 'failure' ? t * t : type === 'settle' ? t * t * (3 - 2 * t) : 1 - (1 - t) ** 3;
-export function reducedMotionPreference() {
+const postmodernLights = [[0xffebca, 4.4], [0xb9d1f2, .65], [0xf8e8c9, 1]];
+const jellyLights = [[0xfff1ff, 3.25], [0xcbddff, 1.05], [0xfface2, 1.6]];
+export function reducedMotionPreference(theme: Theme = 'postmodern') {
   const preference = new URLSearchParams(location.search).get('motion');
-  return preference === 'reduce' || preference === 'system' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return preference === 'reduce' || (theme === 'jelly' || preference === 'system') && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 export class Stage {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
   readonly content = new Group();
-  // Full presentation is the approved default; explicit URLs can reduce motion or follow the OS.
-  readonly reducedMotion = reducedMotionPreference();
+  // Jelly also follows the OS motion preference on ordinary URLs.
+  reducedMotion = reducedMotionPreference();
+  private currentTheme: Theme = 'postmodern';
+  private jelly: JellyBackdrop | null = null;
+  private jellyFrame = 0;
+  private jellyStart = 0;
+  private lastRender = 0;
   private ortho = new OrthographicCamera(-5, 5, 5, -5, .1, 100);
   private perspective = new PerspectiveCamera(48, 1, .1, 180);
   private camera: OrthographicCamera | PerspectiveCamera = this.ortho;
@@ -100,25 +110,36 @@ export class Stage {
     this.lights.add(this.hemisphere);
     this.scene.add(this.content, this.lights);
     this.observer = new ResizeObserver(() => { this.resize(); this.render(); });
-    this.renderer.domElement.addEventListener('webglcontextlost', event => { event.preventDefault(); this.lost = true; this.releaseGPU(); this.host?.dispatchEvent(new Event('stage-lost')); });
+    this.renderer.domElement.addEventListener('webglcontextlost', event => { event.preventDefault(); this.lost = true; this.releaseJelly(); this.releaseGPU(); this.host?.dispatchEvent(new Event('stage-lost')); });
     this.renderer.domElement.addEventListener('webglcontextrestored', () => { this.lost = false; this.resize(); this.render(); this.host?.dispatchEvent(new Event('stage-restored')); });
   }
   mount(host: HTMLElement, play: HTMLElement, preset: Preset = 'board', width = 8, height = 8, background = 0x20374b) {
     this.clear();
     this.host = host;
     this.play = play;
+    this.currentTheme = themePreference();
+    this.reducedMotion = reducedMotionPreference(this.theme);
     this.preset = preset;
     this.boardTilt = 28;
     const positions = preset === 'board' ? [[-5, -6, 11], [7, 2, 4], [1, 8, 5]] : [[-5, 11, 6], [7, 4, -2], [1, 5, -8]];
-    positions.forEach((position, index) => this.lights.children[index].position.set(position[0], position[1], position[2]));
+    const lightColors = this.theme === 'jelly' ? jellyLights : postmodernLights;
+    positions.forEach(([x, y, z], index) => {
+      const light = this.lights.children[index] as DirectionalLight;
+      light.position.set(x, y, z);
+      light.color.setHex(lightColors[index][0]);
+      light.intensity = lightColors[index][1];
+    });
     this.hemisphere.position.set(0, preset === 'board' ? 0 : 1, preset === 'board' ? 1 : 0);
+    this.hemisphere.color.setHex(this.theme === 'jelly' ? 0xffeafb : 0xcbd5df);
+    this.hemisphere.groundColor.setHex(this.theme === 'jelly' ? 0xc3a8f2 : 0x635640);
+    this.hemisphere.intensity = this.theme === 'jelly' ? .72 : .5;
     this.host.dataset.preset = preset;
     this.world = { width, height };
     this.anchor = undefined;
     this.mounts++;
     host.prepend(this.renderer.domElement);
-    this.scene.background = new Color(background);
     this.scene.fog = preset === 'flight' ? new Fog(background, 35, 120) : null;
+    this.background(background);
     this.camera = preset === 'flight' ? this.perspective : this.ortho;
     this.camera.up.set(0, 1, 0);
     this.camera.position.set(...(preset === 'board' ? [0, -10, 18] : preset === 'island' ? [0, 18, 8] : preset === 'arena' ? [0, 30, 7] : [0, 4.1, 9]) as [
@@ -130,6 +151,13 @@ export class Stage {
     this.observer.observe(host);
     this.observer.observe(play);
     this.resize();
+  }
+  get theme() { return this.currentTheme; }
+  color(ink: number | string) { return this.theme === 'jelly' ? jellyColor(ink) : ink; }
+  ink(color: string) { return this.theme === 'jelly' ? jellyTextColor(color) : color; }
+  background(color: number, jellyFog = 0xe4d9fa) {
+    this.scene.background = this.theme === 'jelly' ? null : new Color(color);
+    this.scene.fog?.color.setHex(this.theme === 'jelly' ? jellyFog : color);
   }
   framing(preset: Preset, width: number, height: number, anchor?: { x: number; screen: number }) {
     this.preset = preset;
@@ -198,17 +226,38 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
   material(color: number | string, emissive = 0, finish: Finish = 'paint') {
+    if (this.theme === 'jelly' && finish === 'ceramic') return this.gelMaterial(color, emissive, finish);
     const key = String(color) + ':' + emissive + ':' + finish;
     if (!this.materials.has(key)) {
-      const roughness = { paper: .94, paint: .62, ceramic: .36, metal: .4 }[finish];
-      const metalness = finish === 'metal' ? .55 : finish === 'paper' ? 0 : .025;
-      const map = finish === 'paper' || finish === 'paint' ? this.paper ??= paperTexture() : null;
-      this.materials.set(key, new MeshStandardMaterial({ color, map, roughness, metalness, emissive, emissiveIntensity: .35 }));
+      if (this.theme === 'jelly') {
+        const roughness = { paper: .52, paint: .39, ceramic: .25, metal: .31 }[finish];
+        const clearcoat = { paper: .18, paint: .58, ceramic: .9, metal: .62 }[finish];
+        this.materials.set(key, new MeshPhysicalMaterial({
+          color: this.color(color), roughness, clearcoat, clearcoatRoughness: .23,
+          emissive: this.color(emissive), emissiveIntensity: .35
+        }));
+      } else {
+        const roughness = { paper: .94, paint: .62, ceramic: .36, metal: .4 }[finish];
+        const metalness = finish === 'metal' ? .55 : finish === 'paper' ? 0 : .025;
+        const map = finish === 'paper' || finish === 'paint' ? this.paper ??= paperTexture() : null;
+        this.materials.set(key, new MeshStandardMaterial({ color, map, roughness, metalness, emissive, emissiveIntensity: .35 }));
+      }
+    }
+    return this.materials.get(key)!;
+  }
+
+  gelMaterial(color: number | string, emissive = 0, finish: Finish = 'ceramic'): MeshStandardMaterial {
+    if (this.theme === 'postmodern') return this.material(color, emissive, finish);
+    const key = 'gel:' + color + ':' + emissive + ':' + finish;
+    if (!this.materials.has(key)) {
+      const roughness = { paper: .34, paint: .29, ceramic: .21, metal: .25 }[finish];
+      this.materials.set(key, new GelMaterial({ color: this.color(color), emissive: this.color(emissive), emissiveIntensity: .28, roughness }));
     }
     return this.materials.get(key)!;
   }
 
   box(width: number, height: number, depth: number, color: number | string, radius = Math.min(width, height, depth) * .04) {
+    if (this.theme === 'jelly') radius = Math.min(radius * 2.8, Math.min(width, height, depth) * .45);
     const key = [width, height, depth, radius].join(':');
     if (!this.geometry.has(key))
       this.geometry.set(key, new RoundedBoxGeometry(width, height, depth, 3, radius));
@@ -244,6 +293,7 @@ export class Stage {
   }
   label(text: string, width = 1, color = '#eef5f8', height = width * .42) {
     const mesh = new Mesh(new PlaneGeometry(width, height), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    if (this.theme === 'jelly') mesh.renderOrder = 2;
     mesh.userData.label = { width, height, color };
     this.text(mesh, text);
     mesh.position.z = .2;
@@ -263,7 +313,7 @@ export class Stage {
     canvas.width = 512;
     canvas.height = Math.max(128, Math.round(512 * height / width));
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = color;
+    ctx.fillStyle = this.ink(color);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const lines = text.split('\n');
@@ -309,7 +359,7 @@ export class Stage {
       this.tweens.push(tween);
   }
   private applyTween(tween: Tween, t: number) {
-    const value = ease(t, tween.easing), { object, from, target } = tween;
+    const value = this.theme === 'jelly' && tween.easing !== 'failure' ? gelSpring(t) : ease(t, tween.easing), { object, from, target } = tween;
     for (const key of Object.keys(target) as (keyof Target)[]) {
       const next = from[key]! + (target[key]! - from[key]!) * value;
       if (key === 'scale') object.scale.setScalar(next);
@@ -321,34 +371,70 @@ export class Stage {
   effect(x: number, y: number, color: number | string, type: Easing = 'score') {
     if (this.reducedMotion)
       return;
+    const jelly = this.theme === 'jelly';
     for (let i = 0; i < 8 && this.particles.length < 48; i++) {
-      const mesh = this.shape('sphere', .055, color);
+      const mesh = this.shape('sphere', jelly ? .075 : .055, color);
+      if (jelly) mesh.material = this.gelMaterial(color);
       mesh.position.set(x, y, .45);
       const a = i * Math.PI / 4;
-      this.particles.push({ mesh, velocity: new Vector3(Math.cos(a) * 2, Math.sin(a) * 2, 0), life: durations[type] });
+      if (jelly) mesh.rotation.z = a;
+      this.particles.push({ mesh, velocity: new Vector3(Math.cos(a) * 2, Math.sin(a) * 2, jelly ? .38 : 0), life: durations[type] });
     }
   }
   advance(dt: number) {
     this.tweens = this.tweens.filter(tween => { tween.time += dt; const t = Math.min(1, tween.time / tween.duration); this.applyTween(tween, t); return t < 1; });
-    this.particles = this.particles.filter(p => { p.life -= dt; if (p.life <= 0) {
-      p.mesh.removeFromParent();
-      return false;
-    } p.mesh.position.addScaledVector(p.velocity, dt); p.mesh.scale.setScalar(p.life / .24); return true; });
+    this.particles = this.particles.filter(particle => {
+      particle.life -= dt;
+      if (particle.life <= 0) {
+        particle.mesh.removeFromParent();
+        return false;
+      }
+      particle.mesh.position.addScaledVector(particle.velocity, dt);
+      const size = particle.life / .24;
+      if (this.theme === 'jelly') particle.mesh.scale.set(size * 1.36, size * .74, size);
+      else particle.mesh.scale.setScalar(size);
+      return true;
+    });
   }
   get animating() { return this.tweens.length > 0 || this.particles.length > 0; }
   get available() { return !this.lost; }
-  render() {
+  private animateJelly = (now: number) => {
+    this.jellyFrame = 0;
+    if (!this.jelly || !this.host || this.lost) return;
+    // Idle scenes do not need gameplay or a new shadow pass to move the backdrop.
+    if (!document.hidden && now - this.lastRender >= 1000 / 24) this.render(true);
+    else this.jellyFrame = requestAnimationFrame(this.animateJelly);
+  };
+  render(backdropOnly = false) {
     if (!this.host || this.lost)
       return;
     this.resize();
     const p = this.viewport(), h = this.host.getBoundingClientRect();
+    this.lastRender = performance.now();
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, h.width, h.height);
-    this.renderer.clear();
+    if (this.theme === 'jelly') {
+      if (!this.jelly) {
+        this.jelly = new JellyBackdrop();
+        this.jellyStart = this.lastRender;
+      }
+      this.jelly.resize(h.width, h.height);
+      this.jelly.update(this.reducedMotion ? 0 : (this.lastRender - this.jellyStart) / 1000);
+      this.renderer.render(this.jelly.scene, this.jelly.camera);
+      this.renderer.autoClear = false;
+      this.renderer.clearDepth();
+      if (!this.reducedMotion && !this.jellyFrame) this.jellyFrame = requestAnimationFrame(this.animateJelly);
+    } else {
+      this.renderer.clear();
+    }
     this.renderer.setViewport(p.x, h.height - p.y - p.height, p.width, p.height);
     this.renderer.setScissor(p.x, h.height - p.y - p.height, p.width, p.height);
     this.renderer.setScissorTest(true);
+    const updateShadows = this.renderer.shadowMap.autoUpdate;
+    this.renderer.shadowMap.autoUpdate = updateShadows && !backdropOnly;
     this.renderer.render(this.scene, this.camera);
+    this.renderer.shadowMap.autoUpdate = updateShadows;
+    this.renderer.autoClear = true;
     this.renderer.setScissorTest(false);
     this.renderer.domElement.dataset.ready = 'true';
     this.frames++;
@@ -373,7 +459,7 @@ export class Stage {
       const top = Math.min(...corners.map(point => point.y)), bottom = Math.max(...corners.map(point => point.y));
       boardBounds = { x: left, y: top, width: right - left, height: bottom - top, cols: grid.cols, rows: grid.rows };
     }
-    return { playBounds: bounds, boardBounds, picks, presentation: { preset: this.preset, relief: this.preset === 'board' ? this.boardTilt : null, shadows: this.renderer.shadowMap.enabled }, renderer: { mounts: this.mounts, frames: this.frames, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, drawCalls: this.renderer.info.render.calls, contexts: 1, pixelRatio: this.renderer.getPixelRatio(), available: this.available }, motion: { reduced: this.reducedMotion, tweens: this.tweens.length, particles: this.particles.length, maxParticles: 48 } };
+    return { playBounds: bounds, boardBounds, picks, presentation: { theme: this.theme, preset: this.preset, relief: this.preset === 'board' ? this.boardTilt : null, shadows: this.renderer.shadowMap.enabled }, renderer: { mounts: this.mounts, frames: this.frames, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, drawCalls: this.renderer.info.render.calls, contexts: 1, pixelRatio: this.renderer.getPixelRatio(), available: this.available }, motion: { reduced: this.reducedMotion, tweens: this.tweens.length, particles: this.particles.length, maxParticles: 48 } };
   }
   private releaseGPU() {
     // Release old context listeners before restoration; retain CPU shapes for upload.
@@ -388,8 +474,15 @@ export class Stage {
     this.lights.children.forEach(light => { if (light instanceof DirectionalLight)
       light.shadow.map?.dispose(); });
   }
+  private releaseJelly() {
+    cancelAnimationFrame(this.jellyFrame);
+    this.jellyFrame = 0;
+    this.jelly?.dispose();
+    this.jelly = null;
+  }
   clear() {
     this.observer?.disconnect();
+    this.releaseJelly();
     this.releaseGPU();
     this.content.clear();
     this.content.position.set(0, 0, 0);

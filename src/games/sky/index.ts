@@ -23,7 +23,7 @@ export default function mount(context: GameContext) {
       store.save('run', run);
     }
   };
-  return mountRun(context, { model, audio, continuous: true, start: () => model.start(), render: dt => { view.render(model, dt); if (model.state.boost > 0 && !lastBoost)
+  return mountRun(context, { model, audio, continuous: true, active: () => view.animating, start: () => model.start(), render: dt => { view.render(model, dt); if (model.state.boost > 0 && !lastBoost)
       audio.play('boost'); lastBoost = model.state.boost > 0; for (const event of model.events.splice(0))
       audio.play(event === 'sector' ? 'win' : event); if (model.best !== savedBest) {
       persist();

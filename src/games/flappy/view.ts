@@ -1,5 +1,6 @@
 import { BufferGeometry, Color, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, Mesh, Path, Shape, TorusGeometry } from 'three';
 import type { Stage } from '../../core/stage';
+import { gelDrop, gelRebound } from '../../core/gel';
 import { INK, printBackdrop } from '../../core/print';
 import { FLIGHT, type FlappyModel } from './model';
 
@@ -8,6 +9,7 @@ const worldX = (x: number) => (x - FLIGHT.width / 2) / unit;
 const worldY = (y: number) => (FLIGHT.height / 2 - y) / unit;
 
 export function createFlappyView(stage: Stage, model: FlappyModel) {
+  const jelly = stage.theme === 'jelly';
   stage.framing('board', 5.2, 10, { x: worldX(FLIGHT.birdX), screen: .25 });
   stage.relief(9);
   printBackdrop(stage, 'wind');
@@ -34,7 +36,7 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
   const folded = (vertices: number[][], faces: number[][], colors: number[], parent: Group) => {
     const positions: number[] = [], inks: number[] = [];
     faces.forEach((face, index) => {
-      const color = new Color(colors[index % colors.length]);
+      const color = new Color(stage.color(colors[index % colors.length]));
       face.forEach(vertex => { positions.push(...vertices[vertex]); inks.push(color.r, color.g, color.b); });
     });
     const geometry = new BufferGeometry();
@@ -47,6 +49,11 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
     mesh.castShadow = mesh.receiveShadow = true;
     parent.add(mesh);
   };
+  const drop = (parent: Group, color: number, x: number, y: number, z: number, width: number, height: number, depth: number) => {
+    const mesh = gelDrop(stage, parent, color, 1, x, y, z);
+    mesh.scale.set(width, height, depth);
+    return mesh;
+  };
   const wingPlate = (points: number[][], color: number, parent: Group, y = .05, depth = .07) => {
     const plate = polygon(points, color, parent, depth);
     plate.rotation.x = Math.PI / 2;
@@ -58,25 +65,32 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
   stage.content.add(scenery);
   const disc = new Shape();
   disc.absarc(0, 0, 1.35, 0, Math.PI * 2, false);
-  const sun = relief(disc, INK.red, scenery, .065, INK.red);
+  const sun = jelly ? drop(scenery, 0xffa85e, 0, 0, 0, 1.38, 1.38, .36) : relief(disc, INK.red, scenery, .065, INK.red);
   sun.position.set(-2.6, 3.25, -.58);
-  const horizon = polygon([[-24, -4.48], [-24, -3.8], [-12, -3.7], [-6, -3.95], [2, -3.65], [9, -3.85], [24, -3.5], [24, -4.48]], 0x163f65, scenery);
-  horizon.position.z = -.55;
+  if (!jelly) {
+    const horizon = polygon([[-24, -4.48], [-24, -3.8], [-12, -3.7], [-6, -3.95], [2, -3.65], [9, -3.85], [24, -3.5], [24, -4.48]], 0x163f65, scenery);
+    horizon.position.z = -.55;
+  }
   const coast = new Group();
   scenery.add(coast);
   coast.position.set(0, -4.17, -.48);
-  for (let index = 0; index < 6; index++) {
-    const height = .65 + index * .19;
-    block(.63, height, .38, index % 2 ? INK.black : INK.paper, coast, -2.25 + index * .6, height / 2, -.04);
+  if (jelly) {
+    [0x9e7bdc, 0xf18abd, 0x5fc8da, 0xb197ee, 0xffbd80, 0x81d9bb, 0xdba7ee].forEach((color, index) =>
+      drop(coast, color, -2.65 + index * .81, .08, -.26 - index % 3 * .1, .55 + index % 2 * .1, .58 + index % 3 * .28, .38));
+  } else {
+    for (let index = 0; index < 6; index++) {
+      const height = .65 + index * .19;
+      block(.63, height, .38, index % 2 ? INK.black : INK.paper, coast, -2.25 + index * .6, height / 2, -.04);
+    }
+    const arches = new Shape();
+    arches.moveTo(-3, 0); arches.lineTo(3, 0); arches.lineTo(3, 1.05); arches.lineTo(-3, 1.05); arches.closePath();
+    for (let index = 0; index < 7; index++) {
+      const x = -2.55 + index * .85, hole = new Path();
+      hole.moveTo(x - .24, .06); hole.lineTo(x - .24, .46); hole.absarc(x, .46, .24, Math.PI, 0, true); hole.lineTo(x + .24, .06); hole.closePath();
+      arches.holes.push(hole);
+    }
+    relief(arches, INK.paper, coast, .27).position.z = .13;
   }
-  const arches = new Shape();
-  arches.moveTo(-3, 0); arches.lineTo(3, 0); arches.lineTo(3, 1.05); arches.lineTo(-3, 1.05); arches.closePath();
-  for (let index = 0; index < 7; index++) {
-    const x = -2.55 + index * .85, hole = new Path();
-    hole.moveTo(x - .24, .06); hole.lineTo(x - .24, .46); hole.absarc(x, .46, .24, Math.PI, 0, true); hole.lineTo(x + .24, .06); hole.closePath();
-    arches.holes.push(hole);
-  }
-  relief(arches, INK.paper, coast, .27).position.z = .13;
   type Curve = [number, number, number, number, number, number];
   const crests: Curve[][] = [
     [[-4.8, .85, -3.95, 1.05, -3.5, .45], [-3.5, 1.8, -2.05, 1.95, -1.6, .7], [-.9, 1.4, .2, 1.15, .3, .4], [1.15, 1.02, 2.3, .55, 2.6, -.08], [3.4, .2, 4.2, -.25, 5, -.6]],
@@ -85,6 +99,16 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
   ];
   const clouds = crests.map((curves, index) => {
     const cloud = new Group(), silhouette = new Shape();
+    if (jelly) {
+      const color = [0xe8a6e3, 0x9edaf4, 0xc8adf7][index];
+      for (let bubble = 0; bubble < 4; bubble++) {
+        const mesh = drop(cloud, color, (bubble - 1.5) * .9, Math.sin(bubble) * .2, -.38 - bubble % 2 * .16,
+          .60 + bubble % 3 * .18, .36 + bubble % 3 * .12, .28);
+        mesh.castShadow = false;
+      }
+      scenery.add(cloud);
+      return cloud;
+    }
     silhouette.moveTo(-5, -1.1);
     silhouette.lineTo(-5, -.5);
     curves.forEach(curve => silhouette.bezierCurveTo(...curve));
@@ -117,36 +141,59 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
     return cloud;
   });
   const wind = Array.from({ length: 7 }, (_, index) => {
-    const line = block(2.2 + index % 3, .018, .012, INK.paper, scenery, 0, 2.5 - index * .8, -.12);
+    const y = 2.5 - index * .8;
+    const line = jelly ? drop(scenery, 0xd7b8ef, 0, y, -.6, .26 + index % 3 * .19, .025, .023)
+      : block(2.2 + index % 3, .018, .012, INK.paper, scenery, 0, y, -.12);
     line.rotation.z = .12;
     line.castShadow = false;
     return line;
   });
   const ground = block(40, .5, .3, INK.black, stage.content, 0, worldY(FLIGHT.ground) - .25, .25);
   const groundLine = block(40, .045, .025, INK.paper, stage.content, 0, worldY(FLIGHT.ground) - .025, .42);
+  if (jelly) ground.material = stage.gelMaterial(0xab72ea);
 
   const bird = new Group(), body = new Group(), sculpture = new Group();
   stage.content.add(bird);
   bird.add(body);
   body.add(sculpture);
-  sculpture.scale.setScalar(.37);
-  folded([[.72, .08, 0], [-.55, .04, 0], [-.20, .35, 0], [-.08, -.28, 0], [-.05, .02, .28], [-.05, .02, -.28]], [[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2], [1, 4, 2], [1, 3, 4], [1, 5, 3], [1, 2, 5]], [INK.red, 0xa82f27, INK.red, 0xdd5340], sculpture);
-  folded([[.69, .13, -.08], [.69, .13, .08], [.95, .03, 0], [.69, -.01, 0]], [[0, 1, 2], [1, 3, 2], [3, 0, 2], [0, 3, 1]], [INK.yellow, 0x9b6e27], sculpture);
-  const eye = new Mesh(new CylinderGeometry(.052, .052, .025, 12), stage.material(INK.black));
-  eye.rotation.x = Math.PI / 2;
-  eye.position.set(.34, .15, .261);
-  sculpture.add(eye);
+  sculpture.scale.setScalar(jelly ? .46 : .37);
+  if (jelly) {
+    drop(sculpture, 0xf42d82, -.05, 0, 0, .61, .51, .47);
+    drop(sculpture, 0xffae43, .59, -.04, .17, .23, .115, .18);
+    drop(sculpture, 0xffa5d5, -.5, -.06, -.08, .32, .15, .16).rotation.z = -.22;
+    for (const [x, y, z, size] of [[.31, .19, .41, .135], [.48, .16, .32, .095]]) {
+      const eye = stage.shape('sphere', size, INK.white);
+      eye.position.set(x, y, z);
+      eye.scale.z = .45;
+      sculpture.add(eye);
+      const pupil = stage.shape('sphere', size * .48, INK.black);
+      pupil.position.set(x + .035, y, z + .06);
+      sculpture.add(pupil);
+    }
+  } else {
+    folded([[.72, .08, 0], [-.55, .04, 0], [-.20, .35, 0], [-.08, -.28, 0], [-.05, .02, .28], [-.05, .02, -.28]], [[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2], [1, 4, 2], [1, 3, 4], [1, 5, 3], [1, 2, 5]], [INK.red, 0xa82f27, INK.red, 0xdd5340], sculpture);
+    folded([[.69, .13, -.08], [.69, .13, .08], [.95, .03, 0], [.69, -.01, 0]], [[0, 1, 2], [1, 3, 2], [3, 0, 2], [0, 3, 1]], [INK.yellow, 0x9b6e27], sculpture);
+    const eye = new Mesh(new CylinderGeometry(.052, .052, .025, 12), stage.material(INK.black));
+    eye.rotation.x = Math.PI / 2;
+    eye.position.set(.34, .15, .261);
+    sculpture.add(eye);
+  }
   const wings = [new Group(), new Group()];
   wings.forEach((wing, index) => {
     const side = index ? -1 : 1;
     wing.position.set(-.16, .08, side * .16);
     sculpture.add(wing);
-    wingPlate([[.12, 0], [-.68, side * .46], [-.47, side * .89], [.15, side * .37]], index ? 0x9b2e28 : 0xda4b39, wing);
-    wingPlate([[-.12, side * .12], [-.55, side * .46], [-.40, side * .66]], INK.red, wing, .07, .015);
+    if (jelly) drop(wing, index ? 0xb739b7 : 0xf87cc5, -.16, -.09, side * .23, .34, .14, .36);
+    else {
+      wingPlate([[.12, 0], [-.68, side * .46], [-.47, side * .89], [.15, side * .37]], index ? 0x9b2e28 : 0xda4b39, wing);
+      wingPlate([[-.12, side * .12], [-.55, side * .46], [-.40, side * .66]], INK.red, wing, .07, .015);
+    }
   });
-  wingPlate([[-.43, -.12], [-.98, -.24], [-.73, .02], [-.99, .18], [-.43, .12]], 0xa22f27, sculpture, .01);
+  if (!jelly) wingPlate([[-.43, -.12], [-.98, -.24], [-.73, .02], [-.99, .18], [-.43, .12]], 0xa22f27, sculpture, .01);
   const trail = Array.from({ length: 2 }, (_, index) => {
-    const mark = block(.28 + index * .18, .018, .018, INK.paper, bird, -.51 - index * .28, -.07 - index * .07, -.03);
+    const x = -.51 - index * .28, y = -.07 - index * .07;
+    const mark = jelly ? drop(bird, 0xf482d3, x, y, -.03, .14 + index * .03, .038, .047)
+      : block(.28 + index * .18, .018, .018, INK.paper, bird, x, y, -.03);
     mark.rotation.z = .1;
     mark.castShadow = false;
     return mark;
@@ -155,13 +202,26 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
   const pipes = Array.from({ length: 12 }, () => {
     const group = new Group();
     stage.content.add(group);
-    const halves = Array.from({ length: 2 }, () => ({
-      shaft: block((FLIGHT.pipeWidth + 8) / unit, 1, .8, INK.black, group),
-      side: block(.1, 1, .025, INK.paper, group),
-      cap: block((FLIGHT.pipeWidth + 8) / unit, .14, .86, INK.black, group),
-      rim: block((FLIGHT.pipeWidth + 8) / unit, .036, .025, INK.paper, group)
-    }));
-    const marks = Array.from({ length: 3 }, (_, index) => block(.14, .024, .018, INK.yellow, group, -.24 + index * .24));
+    const width = (FLIGHT.pipeWidth + 8) / unit;
+    const halves = Array.from({ length: 2 }, () => {
+      if (jelly) {
+        const shaft = stage.box(width, 1, .70, 0x1caec3, .16);
+        const cap = stage.box(width, .26, .78, 0x41d6c3, .11);
+        shaft.material = stage.gelMaterial(0x1caec3);
+        cap.material = stage.gelMaterial(0x41d6c3);
+        group.add(shaft, cap);
+        return { shaft, cap, side: null, rim: null };
+      }
+      return {
+        shaft: block(width, 1, .8, INK.black, group),
+        side: block(.1, 1, .025, INK.paper, group),
+        cap: block(width, .14, .86, INK.black, group),
+        rim: block(width, .036, .025, INK.paper, group)
+      };
+    });
+    const marks = Array.from({ length: 3 }, (_, index) => jelly
+      ? drop(group, 0xffbd40, 0, 0, 0, .062, .062, .044)
+      : block(.14, .024, .018, INK.yellow, group, -.24 + index * .24));
     return { group, halves, marks };
   });
   const popup = stage.label('', 1.9, '#f4dfad', .42);
@@ -170,19 +230,23 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
   seal.visible = false;
   stage.content.add(seal);
   let serial = model.serial, flapAt = -1, epoch = model.epoch, layoutReady = false;
+  let rebound = 1, intensity = 0;
   const setHalf = (half: typeof pipes[number]['halves'][number], x: number, start: number, end: number, upper: boolean) => {
     const height = Math.max(.01, (end - start) / unit), center = worldY((start + end) / 2);
     half.shaft.position.set(x, center, 0);
     half.shaft.scale.y = height;
-    half.side.position.set(x - (FLIGHT.pipeWidth + 8) / unit / 2 + .065, center, .418);
-    half.side.scale.y = height;
+    if (half.side) {
+      half.side.position.set(x - (FLIGHT.pipeWidth + 8) / unit / 2 + .065, center, .418);
+      half.side.scale.y = height;
+    }
     const edge = worldY(upper ? end : start);
-    half.cap.position.set(x, edge + (upper ? .07 : -.07), .02);
-    half.rim.position.set(x, edge + (upper ? .018 : -.018), .47);
+    half.cap.position.set(x, edge + (upper ? 1 : -1) * (jelly ? .13 : .07), .02);
+    half.rim?.position.set(x, edge + (upper ? .018 : -.018), .47);
   };
 
   return {
-    draw() {
+    get animating() { return jelly && rebound < 1; },
+    draw(dt = 0) {
       const bounds = stage.bounds(), center = (bounds.left + bounds.right) / 2;
       model.setVisibleWidth(bounds.right * unit + FLIGHT.width / 2);
       const distance = stage.reducedMotion ? 0 : model.distance / unit;
@@ -206,10 +270,15 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
           body.rotation.z = 0;
           stage.tween(body, { scale: 1, rz: 0 }, 'failure', 0);
           flapAt = -1;
+          rebound = 1;
         }
       }
       if (serial !== model.serial && model.event === 'flap')
         flapAt = model.time;
+      if (jelly && !stage.reducedMotion && serial !== model.serial) {
+        rebound = 0;
+        intensity = model.event === 'hit' ? .55 : model.event === 'score' ? .28 : .40;
+      }
       bird.position.set(worldX(FLIGHT.birdX), worldY(model.y), .31);
       bird.rotation.z = Math.max(-.7, Math.min(.4, -model.velocity / 550));
       const flap = Math.min(1, Math.max(0, (model.time - flapAt) / .22));
@@ -243,10 +312,16 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
           seal.scale.setScalar(.8);
           stage.tween(seal, { scale: 1.35 }, 'score', .24);
         }
-        if (model.event === 'hit') {
+        if (model.event === 'hit' && !jelly) {
           body.scale.set(1.08, .82, 1);
           stage.tween(body, { scale: 1, rz: -.16 }, 'failure', .24);
         }
+      }
+      if (jelly) {
+        rebound = stage.reducedMotion ? 1 : Math.min(1, rebound + dt / .34);
+        const compression = intensity * gelRebound(rebound);
+        body.scale.set(1 + compression * .48, 1 - compression, 1 + compression * .45);
+        body.rotation.z = compression * .16;
       }
       popup.visible = model.flash > 0 && model.mode === 'playing';
       seal.visible = popup.visible && model.flash > .16 && model.perfect && !stage.reducedMotion;

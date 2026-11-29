@@ -28,6 +28,36 @@
   font-synthesis: none;
 }
 
+:root[data-theme=jelly] {
+  font-family: ui-rounded, 'SF Pro Rounded', 'Trebuchet MS', system-ui, sans-serif;
+  --mint: #5932af;
+  --cyan: #5d73dd;
+  --coral: #b12162;
+  --gold: #d48b35;
+  --lilac: #7846ae;
+  --blue: #385dbe;
+  --ink: #301c4c;
+  --panel: #f1e9ff;
+  --muted: #604d71;
+  --paper: #fff9ff;
+  --radius-sm: 15px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+  --shadow-sm: inset 0 1px 0 #fff, 0 2px 0 #9f77bd36, 0 4px 10px #472b791a;
+  --shadow-lg: inset 0 1px 0 #fff, 0 5px 0 #a777c040, 0 12px 26px #472b7926;
+  --jelly-line: #b693ce8c;
+  --jelly-surface: linear-gradient(162deg, #fff 4%, #fff9ff 48%, #e9dafa 100%);
+  --jelly-glass: linear-gradient(151deg, #ffffffed 0%, #fff8ffdf 56%, #efddfee8 100%);
+  --jelly-berry: linear-gradient(165deg, #965dde 0%, #7337bb 46%, #572899 100%);
+  --jelly-spring: .26s cubic-bezier(.22,1.42,.5,1);
+  --jelly-lift: translateY(-3px);
+  --jelly-press: translateY(1px) scale(1.012,.96);
+  background: radial-gradient(ellipse at 4% 3%, #ffcce5, transparent 49%),
+    radial-gradient(ellipse at 98% 4%, #c6efff, transparent 57%),
+    radial-gradient(ellipse at 8% 100%, #dfd0ff, transparent 56%),
+    linear-gradient(159deg, #fff9f2 21%, #fce5f5 70%, #ffefd7);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -73,4 +103,17 @@ button:disabled {
 html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-motion="reduce"] *::after {
   animation-duration:0s!important;
   transition-duration:0s!important;
+}
+
+:root[data-theme=jelly][data-motion=reduce] {
+  --jelly-lift: none;
+  --jelly-press: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme=jelly] {
+    --jelly-spring: 0s;
+    --jelly-lift: none;
+    --jelly-press: none;
+  }
 }
