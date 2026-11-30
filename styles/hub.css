@@ -243,7 +243,10 @@
 @media (hover: hover) and (pointer: fine) {
   [data-theme=jelly] .hub-card:hover { transform:var(--jelly-lift); box-shadow:var(--shadow-lg); }
 }
-[data-theme=jelly] .hub-card:active { transform:var(--jelly-press); box-shadow:var(--shadow-sm); }
+[data-theme=jelly] .hub-card:active { box-shadow:var(--shadow-sm); }
+[data-theme=jelly] .hub-card:active .card-media,
+[data-theme=jelly] .hub-card:active .card-caption::before,
+[data-theme=jelly] .hub-card:active .card-caption::after { transform:var(--jelly-press); }
 [data-theme=jelly] .hub-card[data-last] { border-color:var(--card-ink); }
 [data-theme=jelly] .card-media {
   position:relative;
@@ -252,6 +255,7 @@
   border:1px solid var(--card-rim);
   border-radius:clamp(12px,1.5vw,20px);
   background:var(--card-light);
+  transition:transform var(--jelly-spring);
 }
 [data-theme=jelly] .card-media::before,[data-theme=jelly] .card-media::after {
   content:'';
@@ -291,13 +295,14 @@
   grid-column:2;
   grid-row:1/3;
   place-self:center;
+  transition:transform var(--jelly-spring);
 }
 [data-theme=jelly] .card-caption::before {
   z-index:1;
   width:clamp(8px,1vw,14px);
   aspect-ratio:.9;
   clip-path:polygon(0 0,100% 50%,0 100%);
-  transform:translateX(1px);
+  margin-left:2px;
   background:#fff;
 }
 [data-theme=jelly] .card-caption::after {

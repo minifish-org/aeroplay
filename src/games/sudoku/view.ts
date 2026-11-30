@@ -1,5 +1,5 @@
 import { CanvasTexture, Color, Group, MeshBasicMaterial, SRGBColorSpace, type Mesh } from 'three';
-import { gelSpring } from '../../core/gel';
+import { gelRebound, gelSpring } from '../../core/gel';
 import type { Stage } from '../../core/stage';
 import { INK, printBackdrop } from '../../core/print';
 import type { SudokuModel } from './model';
@@ -13,6 +13,7 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
   const digitHeight = jelly ? .077 : .043;
   const selectDuration = jelly ? .28 : .12;
   const printDuration = jelly ? .28 : .14;
+  const eraseDuration = jelly ? .34 : .22;
   const regionColors = [0xe5edff, 0xf8ddf3, 0xe2e0ff];
   stage.framing('board', 9.3, 9.3);
   stage.relief(13);
@@ -35,6 +36,13 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
     ? { peer: 0xc7dffd, same: 0xb6affe, selected: 0xff93cd, error: 0xf17da1 }
     : { peer: tint(INK.black, .055), same: tint(INK.blue, .14), selected: tint(INK.yellow, .08), error: tint(INK.red, .17) };
 
+  function stamp(mesh: Mesh, canvas: HTMLCanvasElement) {
+    const material = mesh.material as MeshBasicMaterial;
+    material.map?.dispose();
+    material.map = new CanvasTexture(canvas);
+    material.map.colorSpace = SRGBColorSpace;
+    material.needsUpdate = true;
+  }
   function digit(mesh: Mesh, value: number, color: number) {
     const key = value + ':' + color;
     if (mesh.userData.printKey === key) return;
@@ -46,12 +54,34 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
     ink.textAlign = 'center';
     ink.textBaseline = 'middle';
     ink.font = '600 370px Georgia, ui-serif, serif';
-    if (value) ink.fillText(String(value), 256, 275);
-    const material = mesh.material as MeshBasicMaterial;
-    material.map?.dispose();
-    material.map = new CanvasTexture(canvas);
-    material.map.colorSpace = SRGBColorSpace;
-    material.needsUpdate = true;
+    ink.fillText(String(value), 256, 275);
+    stamp(mesh, canvas);
+  }
+  function pencilMarks(mesh: Mesh, notes: string) {
+    if (mesh.userData.printKey === notes) return;
+    mesh.userData.printKey = notes;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const ink = canvas.getContext('2d')!;
+    ink.fillStyle = stage.ink(css(INK.blue));
+    ink.font = '500 72px ui-monospace, monospace';
+    ink.textAlign = 'center';
+    ink.textBaseline = 'middle';
+    for (const note of notes) {
+      const coordinate = Number(note) - 1;
+      ink.fillText(note, (coordinate % 3 + .5) * 256 / 3, (Math.floor(coordinate / 3) + .5) * 256 / 3);
+    }
+    stamp(mesh, canvas);
+  }
+  function eraseGlyph(mesh: Mesh, age: number, y: number) {
+    const progress = Math.min(1, age / eraseDuration), lifted = ease(progress);
+    const recoil = jelly ? gelRebound(progress) : 0;
+    const size = 1 - (jelly ? .65 : .38) * lifted;
+    mesh.position.set(0, y + .17 * lifted + .06 * recoil, digitHeight + .14 * lifted);
+    mesh.scale.set(size * (1 + .43 * recoil), size * (1 - .53 * recoil), 1);
+    mesh.rotation.z = .38 * recoil;
+    (mesh.material as MeshBasicMaterial).opacity = (1 - progress) ** 1.2;
+    mesh.visible = progress < 1;
   }
   const cells = Array.from({ length: 81 }, (_, index) => {
     const column = index % 9, row = Math.floor(index / 9);
@@ -76,9 +106,10 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
     error.position.set(0, -.345, jelly ? .088 : .049);
     error.visible = false;
     tile.add(error);
-    return { tile, text, error, value: model.board[index], pencil: null as ReturnType<Stage['label']> | null, notes: '',
+    return { tile, text, error, value: model.board[index], pencil: null as Mesh | null, notes: '',
+      erasedPencil: null as Mesh | null, removedNotes: '', eraseNoteAge: 1,
       blank: baseColor.getHex(), color: baseColor.clone(), from: baseColor.clone(), to: baseColor.clone(), colorAge: 1,
-      printAge: 1, erasing: false, noteAge: 1, noteVisible: false };
+      printAge: 1, erasing: false, noteAge: 1 };
   });
   for (let index = 0; index <= 9; index++) {
       if (jelly && index % 3) continue;
@@ -158,57 +189,70 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
         error.visible = !!invalid;
         if (cell.value !== model.board[index]) {
           cell.value = model.board[index];
-          cell.erasing = !cell.value;
+          cell.erasing = !cell.value && !instant;
           cell.printAge = instant ? 1 : 0;
-          if (cell.value) digit(text, cell.value, invalid ? INK.red : given ? INK.black : INK.blue);
           if (invalid && !instant) {
             error.scale.x = .7;
             stage.tween(error, { sx: 1 }, 'failure', .20);
           }
         }
         cell.printAge = instant ? 1 : Math.min(1, cell.printAge + Math.max(0, dt));
-        if (cell.value || !cell.erasing || cell.printAge >= .08) digit(text, cell.value, invalid ? INK.red : given ? INK.black : INK.blue);
-        const print = ease(cell.printAge / (cell.erasing ? .08 : .14));
         const placement = jelly && !cell.erasing && cell.value ? 1 - gelSpring(cell.printAge / printDuration) : 0;
         if (jelly) {
           const squash = placement || (current ? focusPress : 0);
           tile.scale.set(1 + .08 * squash, 1 + .08 * squash, 1 - .44 * squash);
           tile.position.z = tileHeight + Math.max(0, -squash) * .23;
         }
-        text.position.z = digitHeight + (cell.erasing ? 0 : .13 * (1 - print));
-        text.scale.setScalar(cell.erasing ? 1 : .82 + .18 * print);
-        (text.material as MeshBasicMaterial).opacity = cell.erasing ? 1 - print : print;
         const notes = model.notes[index].join('');
-        if (notes && !cell.pencil) {
-          cell.pencil = stage.label('', .94, css(INK.blue), .94);
-          tile.add(cell.pencil);
-          cell.pencil.position.set(0, 0, digitHeight);
+        if (cell.erasing && !instant && !notes && cell.printAge < eraseDuration) eraseGlyph(text, cell.printAge, .015);
+        else {
+          cell.erasing = false;
+          text.visible = !!cell.value;
+          if (cell.value) {
+            digit(text, cell.value, invalid ? INK.red : given ? INK.black : INK.blue);
+            const print = ease(cell.printAge / .14);
+            text.position.set(0, .015, digitHeight + .13 * (1 - print));
+            text.rotation.z = 0;
+            text.scale.setScalar(.82 + .18 * print);
+            (text.material as MeshBasicMaterial).opacity = print;
+          }
+        }
+        if (notes !== cell.notes) {
+          const added = [...notes].some(note => !cell.notes.includes(note));
+          const removed = [...cell.notes].filter(note => !notes.includes(note)).join('');
+          if (removed && !instant && !cell.value) {
+            cell.removedNotes = removed;
+            cell.eraseNoteAge = 0;
+          } else {
+            cell.removedNotes = [...cell.removedNotes].filter(note => !notes.includes(note)).join('');
+          }
+          if (notes) {
+            if (!cell.pencil) {
+              cell.pencil = stage.label('', .94, css(INK.blue), .94);
+              tile.add(cell.pencil);
+              cell.pencil.position.set(0, 0, digitHeight);
+            }
+            pencilMarks(cell.pencil, notes);
+          }
+          cell.noteAge = instant || !added ? 1 : 0;
+          cell.notes = notes;
         }
         if (cell.pencil) {
-          if (notes !== cell.notes) {
-            cell.noteAge = instant ? 1 : 0;
-            if (notes) {
-              const canvas = document.createElement('canvas');
-              canvas.width = canvas.height = 256;
-              const ink = canvas.getContext('2d')!;
-              ink.fillStyle = stage.ink(css(INK.blue));
-              ink.font = '500 72px ui-monospace, monospace';
-              ink.textAlign = 'center';
-              ink.textBaseline = 'middle';
-              model.notes[index].forEach(value => ink.fillText(String(value), ((value - 1) % 3 + .5) * 256 / 3, (Math.floor((value - 1) / 3) + .5) * 256 / 3));
-              const material = cell.pencil.material as MeshBasicMaterial;
-              material.map?.dispose();
-              material.map = new CanvasTexture(canvas);
-              material.map.colorSpace = SRGBColorSpace;
-              material.needsUpdate = true;
-            }
-            cell.notes = notes;
-          }
           cell.noteAge = instant ? 1 : Math.min(1, cell.noteAge + Math.max(0, dt));
-          const note = ease(cell.noteAge / .12);
-          cell.noteVisible = !cell.value && (!!notes || cell.noteAge < .12);
-          cell.pencil.visible = cell.noteVisible;
-          (cell.pencil.material as MeshBasicMaterial).opacity = notes ? .55 + .45 * note : 1 - note;
+          cell.pencil.visible = !cell.value && !!notes;
+          (cell.pencil.material as MeshBasicMaterial).opacity = .55 + .45 * ease(cell.noteAge / .12);
+        }
+        cell.eraseNoteAge = instant ? 1 : Math.min(1, cell.eraseNoteAge + Math.max(0, dt));
+        if (instant || cell.value || cell.eraseNoteAge >= eraseDuration) cell.removedNotes = '';
+        if (cell.removedNotes) {
+          if (!cell.erasedPencil) {
+            cell.erasedPencil = stage.label('', .94, css(INK.blue), .94);
+            tile.add(cell.erasedPencil);
+          }
+          pencilMarks(cell.erasedPencil, cell.removedNotes);
+          eraseGlyph(cell.erasedPencil, cell.eraseNoteAge, 0);
+        } else if (cell.erasedPencil) {
+          cell.erasedPencil.visible = false;
         }
       });
       completion.visible = model.mode === 'won';
@@ -221,7 +265,8 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
       epoch = model.epoch;
       puzzle = model.number;
     },
-    active: () => selectAge < selectDuration || cells.some(cell => cell.colorAge < .12 || cell.printAge < (cell.erasing ? .08 : printDuration) || cell.noteAge < .12),
-    inspect: () => ({ selectAge, printing: cells.filter(cell => cell.printAge < printDuration).length })
+    active: () => selectAge < selectDuration || cells.some(cell => cell.colorAge < .12 || cell.printAge < printDuration || cell.noteAge < .12 || cell.erasing || cell.removedNotes),
+    inspect: () => ({ selectAge, printing: cells.filter(cell => cell.printAge < printDuration).length,
+      erasing: cells.filter(cell => cell.erasing || cell.removedNotes).length })
   };
 }

@@ -1,5 +1,5 @@
-import { Group } from 'three';
-import { gelSpring } from '../../core/gel';
+import { Group, Mesh, SphereGeometry, Vector3 } from 'three';
+import { gelRebound, gelSpring } from '../../core/gel';
 import type { Stage } from '../../core/stage';
 import { INK, printBackdrop } from '../../core/print';
 import type { MergeModel, TileChange } from './model';
@@ -10,10 +10,33 @@ const ease = (value: number) => { const t = clamp(value); return t * t * (3 - 2 
 const colors = [INK.paper, INK.paper, INK.yellow, INK.yellow, INK.red, INK.red, INK.black];
 const jellyColors = [0x55c3ed, 0xf684c7, 0xffb942, 0x4cd9a3, 0xb989fa, 0xff9078, 0x8d7bed, 0xf07ab4, 0xffa349];
 const css = (ink: number) => '#' + ink.toString(16).padStart(6, '0');
+type MergeContact = { axis: 'x' | 'y'; offset: number };
+
+function cushionGeometry() {
+  const geometry = new SphereGeometry(1, 40, 28);
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const side = .66, halfDepth = .36;
+  const roundness = .54, dome = .74;
+  const gradient = new Vector3();
+  const signedPower = (value: number, power: number) => Math.sign(value) * Math.abs(value) ** power;
+  for (let index = 0; index < position.count; index++) {
+    const x = position.getX(index), y = position.getY(index), z = position.getZ(index);
+    position.setXYZ(index, side * signedPower(x, roundness), side * signedPower(y, roundness), halfDepth * signedPower(z, dome));
+    // The implicit surface gradient keeps reflections smooth between the dome and rolled edges.
+    gradient.set(signedPower(x, 2 - roundness) / (side * roundness), signedPower(y, 2 - roundness) / (side * roundness),
+      signedPower(z, 2 - dome) / (halfDepth * dome)).normalize();
+    normal.setXYZ(index, gradient.x, gradient.y, gradient.z);
+  }
+  return geometry;
+}
 
 export function createView(stage: Stage, model: MergeModel) {
   const jelly = stage.theme === 'jelly';
-  const moveDuration = jelly ? .39 : .33;
+  const slideDuration = jelly ? .15 : .165;
+  const mergeTime = jelly ? .24 : .23;
+  const spawnTime = jelly ? .255 : .23;
+  const moveDuration = jelly ? .4 : .33;
   stage.framing('board', 6.6, 6.6);
   stage.relief(jelly ? 25 : 30);
   printBackdrop(stage, 'numbers');
@@ -32,16 +55,19 @@ export function createView(stage: Stage, model: MergeModel) {
     frame.add(edge);
   }
   stage.gridBounds(4, 4, 6, 6);
+  const cushion = jelly ? cushionGeometry() : null;
 
   function plate() {
     const group = new Group();
-    const width = jelly ? 1.32 : 1.34;
-    const face = stage.box(width, width, jelly ? .52 : .35, INK.paper, jelly ? .20 : .045);
-    face.material = stage.material(INK.paper, 0, 'ceramic');
+    const material = stage.material(INK.paper, 0, 'ceramic');
+    const face = cushion ? new Mesh(cushion, material) : stage.box(1.34, 1.34, .35, INK.paper, .045);
+    face.material = material;
+    face.castShadow = face.receiveShadow = true;
+    face.position.z = cushion ? .09 : 0;
     const edge = stage.box(jelly ? 1.17 : 1.345, jelly ? 1.17 : 1.345, .035, jelly ? 0xfaf0ff : INK.black, .012);
     edge.position.z = -.145;
     const label = stage.label('', 1.15, css(INK.black), .82);
-    label.position.set(0, .005, jelly ? .269 : .183);
+    label.position.set(0, .005, cushion ? .46 : .183);
     group.add(edge, face, label);
     frame.add(group);
     return { group, face, label, value: 0 };
@@ -71,7 +97,7 @@ export function createView(stage: Stage, model: MergeModel) {
   const ghosts = Array.from({ length: 16 }, () => {
     const tile = plate();
     tile.group.visible = false;
-    return { ...tile, from: { x: 0, y: 0, z: .24 }, to: point(0), cell: -1 };
+    return { ...tile, from: { x: 0, y: 0, z: .24 }, to: point(0), cell: -1, contact: null as MergeContact | null };
   });
   let signature = '', epoch = model.epoch, moves = model.moves, elapsed = 1, moving = false, reversing = false;
   let previous = [...model.grid.flat()], lastChanges: TileChange[] = [], initialized = false;
@@ -100,14 +126,16 @@ export function createView(stage: Stage, model: MergeModel) {
       elapsed = moving ? 0 : 1;
       signature = next;
       merged.clear();
-      ghosts.forEach(({ group }) => { group.visible = false; });
+      ghosts.forEach(ghost => { ghost.group.visible = false; ghost.cell = -1; });
       let count = 0;
-      const source = (cell: number, target: number, value: number, contact?: { x: number; y: number }) => {
+      const source = (cell: number, target: number, value: number, contact: MergeContact | null = null) => {
         const ghost = ghosts[count++];
         if (!ghost) return;
         ghost.cell = target;
         ghost.from = { x: anchors[cell].x, y: anchors[cell].y, z: anchors[cell].z };
-        ghost.to = contact ?? point(target);
+        ghost.to = point(target);
+        ghost.contact = contact;
+        if (contact) ghost.to[contact.axis] += contact.offset;
         ink(ghost, value);
         ghost.group.visible = true;
         ghost.group.scale.setScalar(1);
@@ -116,17 +144,14 @@ export function createView(stage: Stage, model: MergeModel) {
       if (moving && forward) {
         for (const change of model.changes) {
           if (change.merged) merged.add(change.target);
+          const first = point(change.sources[0]);
+          const last = point(change.sources[change.sources.length - 1]);
+          const axis = first.x !== last.x ? 'x' : 'y';
           change.sources.forEach((origin, index) => {
-            const target = point(change.target), start = point(origin);
-            // The trailing source touches its partner before the pair becomes one plate.
-            let contact = target;
-            if (change.merged && index === 1) {
-              const other = point(change.sources[0]);
-              const dx = start.x - other.x, dy = start.y - other.y;
-              const length = Math.hypot(dx, dy) || 1;
-              contact = { x: target.x + dx / length * 1.34, y: target.y + dy / length * 1.34 };
-            }
-            source(origin, change.target, change.merged ? change.value / 2 : change.value, contact);
+            // Keep both numbered plates separate as the approaching sources touch.
+            const offset = index === 0 ? 0 : Math.sign(last[axis] - first[axis]) * 1.34;
+            source(origin, change.target, change.merged ? change.value / 2 : change.value,
+              change.merged ? { axis, offset } : null);
           });
         }
         lastChanges = model.changes.map(change => ({ ...change, sources: [...change.sources] }));
@@ -158,48 +183,69 @@ export function createView(stage: Stage, model: MergeModel) {
     elapsed = Math.min(moveDuration, elapsed + Math.max(0, dt));
     // Pausing stops visual time, so settle the current move before the loop sleeps.
     if (stage.reducedMotion || model.mode === 'paused') elapsed = moveDuration;
-    const travel = ease(elapsed / .18);
+    const travel = ease(elapsed / slideDuration);
     ghosts.forEach(ghost => {
       if (!ghost.group.visible) return;
+      const { contact, group } = ghost;
+      if (elapsed >= (contact ? mergeTime : slideDuration)) {
+        group.visible = false;
+        return;
+      }
+      if (contact && elapsed >= slideDuration) {
+        const progress = (elapsed - slideDuration) / (mergeTime - slideDuration);
+        const squash = Math.sin(Math.PI * progress);
+        const compression = 1 - .97 * ease(progress);
+        const cross = compression * (1 + (jelly ? .72 : .14) * squash);
+        const depth = compression * (1 - (jelly ? .48 : .13) * squash);
+        const target = point(ghost.cell);
+        target[contact.axis] += contact.offset * compression;
+        group.position.set(target.x, target.y, .24 - (jelly ? .15 : .10) * (1 - depth));
+        group.scale.set(contact.axis === 'x' ? compression : cross, contact.axis === 'y' ? compression : cross, depth);
+        return;
+      }
       ghost.group.position.set(ghost.from.x + (ghost.to.x - ghost.from.x) * travel, ghost.from.y + (ghost.to.y - ghost.from.y) * travel, ghost.from.z + (.24 - ghost.from.z) * travel);
       if (jelly && Math.hypot(ghost.to.x - ghost.from.x, ghost.to.y - ghost.from.y) > .05) {
         const stretch = Math.sin(Math.PI * travel);
         const horizontal = Math.abs(ghost.to.x - ghost.from.x) > Math.abs(ghost.to.y - ghost.from.y);
-        ghost.group.scale.set(1 + (horizontal ? .12 : -.08) * stretch, 1 + (horizontal ? -.08 : .12) * stretch, 1 - .20 * stretch);
+        group.scale.set(1 + (horizontal ? .32 : -.14) * stretch, 1 + (horizontal ? -.14 : .32) * stretch, 1 - .30 * stretch);
       }
-      ghost.group.visible = elapsed < .18;
     });
     tiles.forEach((tile, cell) => {
       if (!values[cell]) return;
       const isSpawn = !reversing && cell === model.spawned;
-      tile.group.visible = elapsed >= (isSpawn ? .23 : .18) || !ghosts.some(ghost => ghost.cell === cell);
+      const isMerge = merged.has(cell);
+      tile.group.visible = elapsed >= (isMerge ? mergeTime : slideDuration) || !ghosts.some(ghost => ghost.cell === cell);
       if (isSpawn) {
-        tile.group.visible = elapsed >= .23;
+        tile.group.visible = elapsed >= spawnTime;
         if (jelly) {
-          const landing = ease((elapsed - .23) / .06);
-          const squash = landing < 1 ? landing : 1 - gelSpring((elapsed - .29) / .10);
+          const landing = ease((elapsed - spawnTime) / .06);
+          const squash = landing < 1 ? landing : 1 - gelSpring((elapsed - spawnTime - .06) / (moveDuration - spawnTime - .06));
           const grow = .55 + .45 * landing;
           tile.group.position.z = .24 + .40 * (1 - landing) - .12 * squash;
           tile.group.scale.set(grow + .11 * squash, grow + .11 * squash, grow - .48 * squash);
           return;
         }
-        const arrival = ease((elapsed - .23) / .10);
+        const arrival = ease((elapsed - spawnTime) / (moveDuration - spawnTime));
         tile.group.position.z = .24 + .40 * (1 - arrival);
         tile.group.scale.setScalar(.4 + .6 * arrival);
-      } else if (merged.has(cell)) {
+      } else if (isMerge && tile.group.visible) {
+        const progress = (elapsed - mergeTime) / (moveDuration - mergeTime);
         if (jelly) {
-          const squash = elapsed < .219 ? ease((elapsed - .18) / .039) : 1 - gelSpring((elapsed - .219) / .171);
-          tile.group.position.z = .24 - .11 * squash + Math.max(0, -squash) * .19;
-          tile.group.scale.set(1 + .12 * squash, 1 + .12 * squash, 1 - .58 * squash);
+          const rise = gelSpring(progress);
+          const squash = gelRebound(progress);
+          const size = .51 + .49 * rise;
+          const width = size + .23 * squash;
+          const depth = size - .58 * squash;
+          tile.group.position.z = .24 + .23 * (depth - 1) + .62 * Math.max(0, rise - 1);
+          tile.group.scale.set(width, width, depth);
           return;
         }
-        const press = elapsed < .24 ? ease((elapsed - .18) / .06) : 1 - ease((elapsed - .24) / .09);
-        tile.group.position.z = .24 - .075 * press;
-        const spread = 1 + .026 * press;
-        tile.group.scale.set(spread, spread, 1 - .12 * press);
+        const press = 1 - ease(progress);
+        tile.group.position.z = .24 - .045 * press;
+        tile.group.scale.set(1 - .16 * press, 1 - .16 * press, 1 - .24 * press);
       }
     });
-    if (elapsed >= (reversing ? .18 : moveDuration)) {
+    if (elapsed >= (reversing ? slideDuration : moveDuration)) {
       moving = false;
       ghosts.forEach(({ group }) => { group.visible = false; });
       tiles.forEach(({ group }, cell) => { group.visible = !!values[cell]; group.position.z = .24; group.scale.setScalar(1); });

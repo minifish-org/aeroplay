@@ -1,4 +1,4 @@
-import { assert, bundle, context, engine, games, harness, mechanics, models } from './verify-lib.mjs';
+import { assert, base, bundle, context, engine, games, harness, mechanics, models } from './verify-lib.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const { Stage, Group } = await import('data:text/javascript;base64,' + Buffer.from(await bundle("export { Stage } from './src/core/stage'; export { Group } from 'three';")).toString('base64'));
@@ -248,6 +248,64 @@ try {
   });
   h.clean();
   await ctx.close();
+  await check('Both themes animate Match-3 clears and cascades, with instant reduced-motion results', async () => {
+    let seed = 514;
+    const grid = m.gmatch3.createMatchBoard(() => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    });
+    for (const theme of ['Postmodern', 'Jelly']) for (const reduced of [false, true]) {
+      const matchContext = await context(browser, { deterministic: true });
+      try {
+        await matchContext.addInitScript(() => {
+          let refillSeed = 6;
+          Math.random = () => {
+            refillSeed = (Math.imul(refillSeed, 1664525) + 1013904223) >>> 0;
+            return refillSeed / 4294967296;
+          };
+          window.__resetRefillSeed = () => { refillSeed = 6; };
+        });
+        const url = new URL(base);
+        url.searchParams.set('motion', reduced ? 'reduce' : 'full');
+        const match = await harness(matchContext, url.href, `output/motion-clear/${theme.toLowerCase()}`);
+        await match.open('hub');
+        await match.page.getByRole('radio', { name: theme, exact: true }).check();
+        await match.open('match3', { 'aeroplay:match3:run': { grid, score: 0, moves: 0 } });
+        await match.pick({ x: 1, y: 3 });
+        await match.pick({ x: 2, y: 3 });
+        if (reduced) {
+          const settled = await match.state();
+          assert.equal(settled.motion.reduced, true);
+          assert.equal(settled.mode, 'playing');
+          assert.equal(settled.visual.fragments, 0);
+          assert(settled.score > 0);
+        } else {
+          await match.advance(213);
+          const pop = await match.state();
+          assert.equal(pop.mode, 'clearing');
+          assert(pop.visual.fragments > 0 && pop.visual.fragments <= 48, 'A live clear shows a bounded burst');
+          await match.advance(55);
+          const emptied = await match.state();
+          assert.equal(emptied.mode, 'clearing', 'The visual clear finishes before refill starts');
+          assert.equal(emptied.visual.fragments, 0, 'The first burst clears its meshes before refill');
+          await match.page.evaluate(() => window.__resetRefillSeed());
+          await match.advance(42);
+          assert.equal((await match.state()).mode, 'falling');
+          await match.advance(295);
+          const cascade = await match.state();
+          assert.equal(cascade.mode, 'clearing');
+          assert.equal(cascade.chain, 2);
+          assert(cascade.visual.fragments > 0, 'The next chain has its own visible burst');
+          await match.advance(2000);
+          assert.equal((await match.state()).mode, 'playing');
+          assert.equal((await match.state()).visual.fragments, 0);
+        }
+        match.clean();
+      } finally {
+        await matchContext.close();
+      }
+    }
+  });
   const live = await context(browser, { reducedMotion: 'no-preference' });
   const moving = await harness(live, undefined, 'output/spatial-review/motion');
   const canvasPixels = () => moving.page.locator('canvas').evaluate(canvas => canvas.toDataURL());

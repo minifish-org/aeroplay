@@ -320,7 +320,7 @@ export class CargoView {
     this.legs[1].rotation.x = -stride * .40;
     this.arms.forEach(arm => { arm.position.z = .09 + reach * .22; arm.rotation.x = -.18 - reach * .62; });
     if (this.jelly) {
-      const bounce = this.stage.reducedMotion ? 0 : gelRebound(this.elapsed / this.lifetime) * (this.pushing ? .41 : .30);
+      const bounce = this.stage.reducedMotion ? 0 : gelRebound(this.elapsed / this.lifetime) * (this.pushing ? .57 : .45);
       this.body.scale.set(1 + bounce * .5, 1 - bounce, 1 + bounce * .54);
     }
     const receipt = settle((this.elapsed - this.duration) / (this.jelly ? .12 : .24));
@@ -331,8 +331,8 @@ export class CargoView {
       parcel.shell.rotation.z = (parcel.toX - parcel.fromX) * weight;
       if (this.jelly) {
         const compression = parcel.moved && !this.stage.reducedMotion
-          ? (parcel.arriving ? .58 : .43) * gelRebound((this.elapsed - .095) / (this.lifetime - .095)) : 0;
-        parcel.shell.scale.set(1 + compression * .48, 1 - compression, 1 + compression * .45);
+          ? (parcel.arriving ? .70 : .58) * gelRebound((this.elapsed - .095) / (this.lifetime - .095)) : 0;
+        parcel.shell.scale.set(1 + compression * .50, 1 - compression, 1 + compression * .47);
       }
       parcel.stamp.visible = parcel.docked && (!parcel.arriving || receipt > 0);
       parcel.stamp.scale.setScalar(parcel.arriving ? Math.max(.001, receipt) : 1);

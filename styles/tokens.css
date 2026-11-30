@@ -49,9 +49,9 @@
   --jelly-surface: linear-gradient(162deg, #fff 4%, #fff9ff 48%, #e9dafa 100%);
   --jelly-glass: linear-gradient(151deg, #ffffffed 0%, #fff8ffdf 56%, #efddfee8 100%);
   --jelly-berry: linear-gradient(165deg, #965dde 0%, #7337bb 46%, #572899 100%);
-  --jelly-spring: .26s cubic-bezier(.22,1.42,.5,1);
+  --jelly-spring: .34s cubic-bezier(.19,2.05,.45,1);
   --jelly-lift: translateY(-3px);
-  --jelly-press: translateY(1px) scale(1.012,.96);
+  --jelly-press: translateY(3px) scale(1.045,.79);
   background: radial-gradient(ellipse at 4% 3%, #ffcce5, transparent 49%),
     radial-gradient(ellipse at 98% 4%, #c6efff, transparent 57%),
     radial-gradient(ellipse at 8% 100%, #dfd0ff, transparent 56%),

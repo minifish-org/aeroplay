@@ -158,7 +158,7 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
   body.add(sculpture);
   sculpture.scale.setScalar(jelly ? .46 : .37);
   if (jelly) {
-    drop(sculpture, 0xf42d82, -.05, 0, 0, .61, .51, .47);
+    drop(sculpture, 0xf42d82, -.05, 0, 0, .61, .51, .54);
     drop(sculpture, 0xffae43, .59, -.04, .17, .23, .115, .18);
     drop(sculpture, 0xffa5d5, -.5, -.06, -.08, .32, .15, .16).rotation.z = -.22;
     for (const [x, y, z, size] of [[.31, .19, .41, .135], [.48, .16, .32, .095]]) {
@@ -277,14 +277,14 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
         flapAt = model.time;
       if (jelly && !stage.reducedMotion && serial !== model.serial) {
         rebound = 0;
-        intensity = model.event === 'hit' ? .55 : model.event === 'score' ? .28 : .40;
+        intensity = model.event === 'hit' ? .68 : model.event === 'score' ? .42 : .56;
       }
       bird.position.set(worldX(FLIGHT.birdX), worldY(model.y), .31);
       bird.rotation.z = Math.max(-.7, Math.min(.4, -model.velocity / 550));
       const flap = Math.min(1, Math.max(0, (model.time - flapAt) / .22));
       wings.forEach((wing, index) => {
         const side = index ? -1 : 1;
-        wing.rotation.x = side * (model.mode === 'over' ? .55 : -.34 + (stage.reducedMotion ? 0 : 1.14 * Math.sin(flap * Math.PI)));
+        wing.rotation.x = side * (model.mode === 'over' ? .55 : -.34 + (stage.reducedMotion ? 0 : (jelly ? 1.41 : 1.14) * Math.sin(flap * Math.PI)));
       });
       trail.forEach(mark => { mark.visible = model.mode === 'playing' && !stage.reducedMotion && flap < .6; });
       pipes.forEach(({ group, halves, marks }, index) => {
@@ -320,8 +320,8 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
       if (jelly) {
         rebound = stage.reducedMotion ? 1 : Math.min(1, rebound + dt / .34);
         const compression = intensity * gelRebound(rebound);
-        body.scale.set(1 + compression * .48, 1 - compression, 1 + compression * .45);
-        body.rotation.z = compression * .16;
+        body.scale.set(1 + compression * .58, 1 - compression, 1 + compression * .55);
+        body.rotation.z = compression * .22;
       }
       popup.visible = model.flash > 0 && model.mode === 'playing';
       seal.visible = popup.visible && model.flash > .16 && model.perfect && !stage.reducedMotion;

@@ -267,7 +267,7 @@ export class PushballView {
     const impulse = !fresh && !scored && Math.hypot(state.ball.vx - this.ballVX, state.ball.vy - this.ballVZ) > 1.1;
     this.ballRebound = this.stage.reducedMotion ? .34 : Math.min(.34, this.ballRebound + visualDt);
     if (this.jelly && !this.stage.reducedMotion && visualDt > 0 && (impulse || scored)) this.ballRebound = 0;
-    const ballSqueeze = this.jelly ? .48 * gelRebound(this.ballRebound / .34) : 0;
+    const ballSqueeze = this.jelly ? .62 * gelRebound(this.ballRebound / .34) : 0;
     this.ball.scale.set(1 + ballSqueeze * .5, 1 - ballSqueeze, 1 + ballSqueeze * .5);
     for (const side of [0, 1] as const) {
       const robot = state.robots[side], view = this.robots[side], speed = Math.hypot(robot.vx, robot.vy);
@@ -279,10 +279,10 @@ export class PushballView {
       view.shell.rotation.x += (target - view.shell.rotation.x) * (1 - Math.exp(-visualDt * 26));
       if (Math.abs(target - view.shell.rotation.x) < .001) view.shell.rotation.x = target;
       if (this.jelly) {
-        const compression = this.stage.reducedMotion ? 0 : .47 * gelRebound(this.contactAge[side] / contactDuration);
-        const dash = !this.stage.reducedMotion && robot.dashLeft > 0 ? .22 : 0;
-        view.shell.scale.set(1 + compression * .48 - dash * .28, 1 - compression - dash, 1 + compression * .5 + dash);
-        view.shell.position.z = -compression * .18;
+        const compression = this.stage.reducedMotion ? 0 : .60 * gelRebound(this.contactAge[side] / contactDuration);
+        const dash = !this.stage.reducedMotion && robot.dashLeft > 0 ? .32 : 0;
+        view.shell.scale.set(1 + compression * .48 - dash * .28, (1 - compression) * (1 - dash), 1 + compression * .5 + dash);
+        view.shell.position.z = -compression * .23;
       } else view.shell.position.z = this.stage.reducedMotion ? 0 : -.035 * Math.sin(this.contactAge[side] / .14 * Math.PI);
       view.shell.position.y = state.mode === 'over' && state.winner === side ? .09 * settle(this.goalAge / .24) : 0;
       if (!this.stage.reducedMotion && visualDt > 0) {

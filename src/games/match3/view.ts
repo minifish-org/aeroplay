@@ -1,4 +1,4 @@
-import { CylinderGeometry, ExtrudeGeometry, Group, Mesh, Shape, SphereGeometry } from 'three';
+import { CylinderGeometry, ExtrudeGeometry, Group, Mesh, Shape, SphereGeometry, type Material } from 'three';
 import { gelSpring } from '../../core/gel';
 import type { Stage } from '../../core/stage';
 import { INK, printBackdrop } from '../../core/print';
@@ -7,10 +7,39 @@ import type { Match3Model } from './model';
 const colors = [INK.red, INK.yellow, INK.blue, INK.green, INK.purple];
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const ease = (value: number) => { const t = clamp(value); return t * t * (3 - 2 * t); };
+const burstAt = .38;
+const emptyAt = .90;
+const fragmentLimit = 48;
+
+function makeFragments(stage: Stage, jelly: boolean, material: Material) {
+  let geometry;
+  if (jelly) {
+    geometry = new SphereGeometry(1, 14, 10);
+  } else {
+    const shard = new Shape();
+    shard.moveTo(-.94, -.43);
+    shard.lineTo(.96, -.28);
+    shard.lineTo(.43, .66);
+    shard.lineTo(-.26, .34);
+    shard.closePath();
+    geometry = new ExtrudeGeometry(shard, { depth: .34, bevelEnabled: false });
+    geometry.translate(0, 0, -.17);
+  }
+  const fragments = new Group();
+  fragments.name = 'Match elimination';
+  stage.content.add(fragments);
+  return Array.from({ length: fragmentLimit }, () => {
+    const mesh = new Mesh(geometry, material);
+    mesh.visible = false;
+    fragments.add(mesh);
+    return mesh;
+  });
+}
 
 export function createMatch3View(stage: Stage, model: Match3Model) {
   const jelly = stage.theme === 'jelly';
   const highlightDuration = jelly ? .24 : .12;
+  const gemHeight = jelly ? .26 : .23;
   stage.framing('board', 8.35, 8.35);
   stage.relief(jelly ? 29 : 35);
   printBackdrop(stage, 'pattern');
@@ -24,7 +53,7 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
     let geometry;
     if (jelly && index === 0) {
       geometry = new SphereGeometry(.43, 40, 24);
-      geometry.scale(1, 1, .57);
+      geometry.scale(1, 1, .75);
     } else if (index === 0) {
       geometry = new CylinderGeometry(.38, .38, .26, 40);
       geometry.rotateX(Math.PI / 2);
@@ -48,9 +77,9 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
         points.forEach(([x, y], point) => { if (point) shape.lineTo(x, y); else shape.moveTo(x, y); });
       }
       shape.closePath();
-      const depth = jelly ? .18 : .26;
+      const depth = jelly ? .23 : .26;
       geometry = new ExtrudeGeometry(shape, {
-        depth, bevelEnabled: true, bevelSize: jelly ? .08 : .025, bevelThickness: jelly ? .11 : .02,
+        depth, bevelEnabled: true, bevelSize: jelly ? .08 : .025, bevelThickness: jelly ? .145 : .02,
         bevelSegments: jelly ? 6 : 2, curveSegments: jelly ? 7 : 12, steps: 1
       });
       geometry.translate(0, 0, -depth / 2);
@@ -70,7 +99,7 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
     const gem = templates[model.grid[point.y][point.x]].clone();
     gem.visible = true;
     gem.userData.input = point;
-    gem.position.set(x, y, .23);
+    gem.position.set(x, y, gemHeight);
     stage.content.add(gem);
     const mark = new Group();
     for (const [dx, dy, w, h] of [[0, .45, .90, .022], [0, -.45, .90, .022], [-.45, 0, .022, .90], [.45, 0, .022, .90]]) {
@@ -87,8 +116,41 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
   popupPlate.position.z = -.018;
   popup.add(popupPlate);
   popup.visible = false;
+  const fragmentColors = jelly ? colors : [...colors, INK.paper];
+  const fragmentMaterials = stage.reducedMotion ? [] : fragmentColors.map(color => jelly
+    ? stage.gelMaterial(color) : stage.material(color, 0, 'paint'));
+  const fragments = fragmentMaterials.length ? makeFragments(stage, jelly, fragmentMaterials[0]) : [];
   let score = model.score, popupUntil = 0, popupAt = 0, popupY = 0, time = 0, epoch = model.epoch;
   let swap: Match3Model['swap'] = null;
+
+  function scatter(progress: number) {
+    const active = progress >= burstAt && progress < emptyAt && model.matching.length > 0;
+    const total = active ? Math.min(fragments.length, model.matching.length * (jelly ? 7 : 6)) : 0;
+    const burst = clamp((progress - burstAt) / (emptyAt - burstAt));
+    const fade = 1 - ease((burst - .54) / .46);
+    for (const [index, mesh] of fragments.entries()) {
+      mesh.visible = index < total;
+      if (!mesh.visible) continue;
+      // Give each matched gem its first fragment before adding secondary debris.
+      const point = model.matching[index % model.matching.length];
+      const part = Math.floor(index / model.matching.length);
+      const value = model.grid[point.y][point.x];
+      const spin = (point.x + point.y * 8) * 1.47 + part * 2.4;
+      const spread = .19 + (1 - (1 - burst) ** 2) * (.42 + (part % 3) * .13);
+      const lift = .41 * Math.sin(Math.PI * burst) + .18 * (1 - burst);
+      const size = (.17 - (part % 3) * .024) * fade;
+      mesh.material = fragmentMaterials[jelly || part % 3 !== 1 ? value : colors.length];
+      mesh.position.set(point.x - 3.5 + Math.cos(spin) * spread, 3.5 - point.y + Math.sin(spin) * spread - .12 * burst ** 2, .23 + lift);
+      if (jelly) {
+        const stretch = 1 + .58 * (1 - burst);
+        mesh.scale.set(size * stretch, size * .8, size * .85);
+        mesh.rotation.set(0, .35 * burst, spin);
+      } else {
+        mesh.scale.set(size * 1.36, size * (part % 2 ? .42 : 1), size * .70);
+        mesh.rotation.set(spin + burst * 4.2, burst * (part % 2 ? -5 : 5), spin + burst * 3.3);
+      }
+    }
+  }
 
   return {
     draw(dt = 0) {
@@ -121,6 +183,12 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
       popup.visible = !stage.reducedMotion && model.mode === 'playing' && time < popupUntil;
       if (popup.visible) popup.position.y = popupY + .30 * ease((time - popupAt) / .32);
       score = model.score;
+      // The accepted swap occupies the start of the first clear. Later chains
+      // can begin compressing their settled gems as soon as the refill lands.
+      const clearProgress = model.phase === 'clearing'
+        ? clamp((.18 - model.timer) / .18)
+        : -1;
+      scatter(clearProgress);
       cells.forEach(cell => {
         const { gem, mark, point, x, y } = cell;
         const value = model.grid[point.y][point.x], selected = model.selected?.x === point.x && model.selected?.y === point.y;
@@ -128,16 +196,16 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
         const swapped = swap && (swap.a.x === point.x && swap.a.y === point.y ? swap.b : swap.b.x === point.x && swap.b.y === point.y ? swap.a : null);
         const age = swap ? Math.max(0, model.clock - swap.at) : 1;
         const rejected = !!(swap && !swap.accepted && age < .28 && swapped);
-        const clearing = model.phase === 'clearing' && model.matching.some(match => match.x === point.x && match.y === point.y);
+        const clearing = clearProgress >= 0 && model.matching.some(match => match.x === point.x && match.y === point.y);
         const highlight = Number(selected || hinted);
         if (highlight !== cell.to) { cell.from = cell.highlight; cell.to = highlight; cell.age = 0; }
         cell.age = stage.reducedMotion ? 1 : Math.min(1, cell.age + Math.max(0, dt));
         cell.highlight = cell.from + (cell.to - cell.from) * ease(cell.age / .12);
-        mark.visible = rejected || selected || hinted || clearing;
+        mark.visible = rejected || selected || hinted || (clearing && clearProgress < burstAt);
         mark.children.forEach(edge => { (edge as Mesh).material = stage.material(rejected ? INK.red : selected ? INK.yellow : INK.paper); });
         gem.visible = value >= 0;
         if (value >= 0) { gem.geometry = templates[value].geometry; gem.material = templates[value].material; }
-        gem.position.set(x, y, .23 + .035 * cell.highlight);
+        gem.position.set(x, y, gemHeight + .035 * cell.highlight);
         gem.scale.setScalar(1 + .025 * cell.highlight);
         if (jelly && cell.age < highlightDuration) {
           const squash = (1 - gelSpring(cell.age / highlightDuration)) * (highlight ? 1 : -.4);
@@ -150,7 +218,7 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
           const offset = swap!.accepted ? 1 - progress : progress * .32;
           const lift = Math.sin(progress * Math.PI);
           const first = swap!.a.x === point.x && swap!.a.y === point.y;
-          gem.position.set(x + (swapped.x - point.x) * offset, y - (swapped.y - point.y) * offset, .23 + lift * (first ? .24 : .12));
+          gem.position.set(x + (swapped.x - point.x) * offset, y - (swapped.y - point.y) * offset, gemHeight + lift * (first ? .24 : .12));
           gem.rotation.x = lift * (first ? 1 : -1) * (jelly ? .31 : .06);
           if (jelly) {
             const horizontal = swapped.x !== point.x;
@@ -158,23 +226,30 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
           }
         }
         if (clearing) {
-          // The first clear follows its 160 ms swap; cascades retain the model's 180 ms phase.
-          const duration = model.chain === 1 ? .28 : .18;
-          const progress = stage.reducedMotion ? 1 : ease((duration - model.timer - (duration - .12)) / .12);
-          gem.scale.multiplyScalar(Math.max(.04, 1 - progress * .92));
-          gem.position.z -= progress * .12;
-          if (jelly) {
-            const ripple = Math.sin(Math.PI * progress);
-            gem.scale.x *= 1 + .55 * ripple;
-            gem.scale.y *= 1 + .55 * ripple;
-            gem.scale.z *= 1 - .57 * ripple;
+          gem.visible = clearProgress < burstAt;
+          const pressure = clamp(clearProgress / burstAt);
+          if (gem.visible && jelly) {
+            const bulge = Math.sin(Math.PI * pressure);
+            const pinch = ease((pressure - .59) / .41);
+            gem.scale.x *= 1 + .15 * bulge + .18 * pinch;
+            gem.scale.y *= 1 - .10 * bulge + .15 * pinch;
+            gem.scale.z *= 1 + .74 * bulge - .68 * pinch;
+            gem.position.z += .18 * bulge + .05 * pinch;
+            gem.rotation.y += ((point.x + point.y) % 2 ? -1 : 1) * .23 * bulge;
+          } else if (gem.visible) {
+            const snap = ease(pressure);
+            const direction = (point.x + point.y) % 2 ? -1 : 1;
+            gem.position.z += .19 * snap;
+            gem.rotation.z = direction * .19 * snap;
+            gem.rotation.y = direction * .12 * snap;
+            gem.scale.multiplyScalar(1 - .18 * snap);
           }
         } else if (model.phase === 'falling') {
           const fall = model.falls.find(move => move.x === point.x && move.to === point.y);
           if (fall && !stage.reducedMotion) {
             const progress = clamp((.24 - model.timer) / .24), landing = ease(progress);
             gem.position.y = (3.5 - fall.from) + (fall.from - fall.to) * landing;
-            gem.position.z = .23 + (fall.isNew ? .42 * (1 - landing) : .04 * Math.sin(progress * Math.PI));
+            gem.position.z = gemHeight + (fall.isNew ? .42 * (1 - landing) : .04 * Math.sin(progress * Math.PI));
             gem.scale.z = 1 - .08 * Math.sin(progress * Math.PI);
             if (jelly) {
               const contact = progress < .73 ? ease((progress - .57) / .16) : 1 - gelSpring((progress - .73) / .27);
@@ -187,6 +262,9 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
       });
     },
     active: () => !stage.reducedMotion && (time < popupUntil || !!model.swap && model.clock - model.swap.at < (model.swap.accepted ? .16 : .28) || cells.some(cell => cell.age < highlightDuration)),
-    inspect: () => ({ time, popup: popup.visible, swapAge: model.swap ? model.clock - model.swap.at : null })
+    inspect: () => ({
+      time, popup: popup.visible, swapAge: model.swap ? model.clock - model.swap.at : null,
+      fragments: fragments.filter(piece => piece.visible).length
+    })
   };
 }

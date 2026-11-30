@@ -42,7 +42,7 @@ const jellyVertex = /* glsl */ `
     float roundBox = pow(axes.x + axes.y + axes.z, -1.0 / 6.0);
     float wave = sin(3.8 * point.x + time * 1.58 + phase) * cos(4.1 * point.y - time * 1.17);
     float ripple = sin(4.3 * point.z + 3.4 * point.y + time * 1.78 + phase);
-    return point * mix(1.0, roundBox, softness) * (1.0 + 0.083 * wave + 0.035 * ripple);
+    return point * mix(1.0, roundBox, softness) * (1.0 + 0.108 * wave + 0.047 * ripple);
   }
 
   void main() {
@@ -177,7 +177,7 @@ export class JellyBackdrop {
     this.jellies.forEach((jelly, index) => {
       const { phase, tilt, radius, stretch } = pieces[index];
       const center = this.centers[index];
-      const squash = Math.sin(seconds * 2.36 + phase) * 0.096;
+      const squash = Math.sin(seconds * 2.36 + phase) * 0.14;
       const size = radius * this.unit;
       jelly.scale.set(size * stretch[0] * (1 + squash), size * stretch[1] * (1 - squash), size * stretch[2]);
       jelly.position.set(

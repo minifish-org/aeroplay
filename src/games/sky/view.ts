@@ -7,6 +7,7 @@ import { LANE_WIDTH, type SkyRun } from './model';
 type Relief = { group: Group; face: Mesh; x: number; z: number; index: number };
 type Cloud = { group: Group; z: number };
 const ENCOUNTER_Z = 2;
+const COLLECTION_SECONDS = .34;
 
 export class SkyView {
   private pose = new Group();
@@ -17,6 +18,8 @@ export class SkyView {
   private shield = new Group();
   private shieldPieces: Mesh[] = [];
   private collection = new Group();
+  private collectionRim: Mesh<TorusGeometry, MeshStandardMaterial>;
+  private collectionPieces: Mesh[] = [];
   private sun: Mesh;
   private sea: Mesh<PlaneGeometry, MeshStandardMaterial>;
   private reliefs: Relief[] = [];
@@ -79,8 +82,19 @@ export class SkyView {
       this.shieldPieces.push(piece);
     }
     this.shield.position.y = .055;
-    const flash = new Mesh(new TorusGeometry(.94, .035, 6, 48), stage.material(INK.yellow, 0, 'metal'));
-    this.collection.add(flash);
+    const flash = (this.jelly ? stage.gelMaterial(0xffbe37, 0xcf6910) : stage.material(INK.yellow, 0, 'metal')).clone();
+    flash.transparent = true;
+    flash.depthWrite = false;
+    this.collectionRim = new Mesh(new TorusGeometry(.95, this.jelly ? .13 : .09, 12, 48), flash);
+    this.collection.add(this.collectionRim);
+    for (let index = 0; index < 8; index++) {
+      const color = index % 2 ? INK.yellow : INK.white;
+      const piece = this.jelly ? gelDrop(stage, this.collection, color, .13, 0, 0, 0)
+        : stage.box(.23, .065, .065, color, .008);
+      if (!this.jelly) this.collection.add(piece);
+      piece.castShadow = false;
+      this.collectionPieces.push(piece);
+    }
     this.collection.visible = false;
     stage.content.add(this.collection);
     for (let index = 0; index < 14; index++) {
@@ -140,6 +154,27 @@ export class SkyView {
     return water;
   }
 
+  private drawCollection(dt: number) {
+    this.collectionTime = Math.max(0, this.collectionTime - dt);
+    this.collection.visible = this.collectionTime > 0;
+    if (!this.collection.visible) return;
+    const progress = 1 - this.collectionTime / COLLECTION_SECONDS;
+    const recoil = this.jelly ? .42 * gelRebound(Math.min(1, progress * 1.6)) : 0;
+    const expansion = 1 + progress * (this.jelly ? .65 : .38);
+    this.collectionRim.scale.set(expansion + recoil, expansion - recoil, 1 + recoil);
+    this.collectionRim.material.opacity = (1 - progress) ** 2;
+    const burst = Math.max(0, (progress - .12) / .88);
+    this.collectionPieces.forEach((piece, index) => {
+      const angle = index * Math.PI / 4;
+      const distance = .91 + (this.jelly ? .99 : .64) * burst * (2 - burst);
+      const size = Math.sin(Math.PI * burst) ** .65;
+      piece.visible = burst > 0;
+      piece.position.set(Math.cos(angle) * distance, Math.sin(angle) * distance - .27 * burst ** 2, .08 + .20 * burst);
+      piece.rotation.z = angle + (this.jelly ? 0 : 1.6 * burst);
+      piece.scale.set(this.jelly ? size * (1.5 - .35 * burst) : size, size * (this.jelly ? .73 : 1), size);
+    });
+  }
+
   private plate(points: number[][], color: number, depth: number, parent: Group, x = 0, y = 0, z = 0) {
     const shape = new Shape();
     points.forEach(([px, pz], index) => index ? shape.lineTo(px, pz) : shape.moveTo(px, pz));
@@ -173,12 +208,12 @@ export class SkyView {
 
   private buildShip() {
     if (this.jelly) {
-      gelDrop(this.stage, this.ship, 0xd856fa, 1, 0, .16, -.08).scale.set(.46, .35, 1.06);
-      gelDrop(this.stage, this.ship, 0x63e6ed, 1, 0, .37, -.40).scale.set(.24, .18, .46);
+      gelDrop(this.stage, this.ship, 0xd856fa, 1, 0, .16, -.08).scale.set(.46, .43, 1.06);
+      gelDrop(this.stage, this.ship, 0x63e6ed, 1, 0, .43, -.40).scale.set(.24, .20, .46);
       for (const side of [-1, 1]) {
         const wing = new Group();
         const fin = gelDrop(this.stage, wing, side < 0 ? 0x9473ff : 0x9580f3, 1, side * .57, .10, .18);
-        fin.scale.set(.54, .12, .63);
+        fin.scale.set(.54, .17, .63);
         fin.rotation.y = side * .48;
         gelDrop(this.stage, wing, 0xfda6ea, .13, side * .98, .11, .48);
         this.ship.add(wing);
@@ -338,10 +373,8 @@ export class SkyView {
     const collected = !fresh && state.rings > this.rings;
     const hit = !fresh && state.shield < this.lastShield;
     if (collected && !this.stage.reducedMotion) {
-      this.collectionTime = .24;
+      this.collectionTime = COLLECTION_SECONDS;
       this.collection.position.set(state.x, 1.22, ENCOUNTER_Z);
-      this.collection.scale.setScalar(1);
-      this.stage.tween(this.collection, { scale: 1.25 }, 'score', .24);
     }
     if (hit && !this.stage.reducedMotion) this.shieldBreak = .24;
     this.rings = state.rings;
@@ -351,7 +384,7 @@ export class SkyView {
     if (this.jelly) {
       if (!fresh && !this.stage.reducedMotion && (hit || collected || state.lane !== this.lane || boost && !this.boostBlend)) {
         this.rebound = 0;
-        this.compression = hit ? .58 : state.lane !== this.lane ? .34 : .43;
+        this.compression = hit ? .72 : state.lane !== this.lane ? .48 : .59;
       }
       this.lane = state.lane;
       this.rebound = this.stage.reducedMotion ? .36 : Math.min(.36, this.rebound + visualDt);
@@ -359,10 +392,9 @@ export class SkyView {
       this.ship.scale.set(1 + squeeze * .62, 1 - squeeze, 1 + squeeze * .32);
     }
     this.boostBlend = this.stage.reducedMotion ? boost : this.boostBlend + (boost - this.boostBlend) * (1 - Math.exp(-visualDt * 24));
-    this.collectionTime = Math.max(0, this.collectionTime - visualDt);
+    this.drawCollection(visualDt);
     this.shieldBreak = Math.max(0, this.shieldBreak - visualDt);
     this.sectorTime = Math.max(0, this.sectorTime - visualDt);
-    this.collection.visible = this.collectionTime > 0;
     // Parallax follows the whole endless run, not the current sector.
     const travel = this.stage.reducedMotion ? 0 : state.total;
     this.clouds.forEach(({ group, z }) => { group.position.z = ((z + travel * .19 + 130) % 130) - 130; });
@@ -397,5 +429,5 @@ export class SkyView {
     }
   }
 
-  get animating() { return this.jelly && this.rebound < .36; }
+  get animating() { return this.collectionTime > 0 || this.jelly && this.rebound < .36; }
 }

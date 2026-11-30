@@ -65,7 +65,7 @@ export function createView(stage: Stage, model: LightsModel) {
       const material = stage.material(INK.black, 0, 'ceramic').clone();
       material.emissive.copy(light);
       const cap = new Mesh(capGeometry, material);
-      cap.scale.set(scale, scale, (jelly ? .73 : .36) * scale);
+      cap.scale.set(scale, scale, (jelly ? .88 : .36) * scale);
       cap.position.set(p.x, p.y, restHeight);
       cap.castShadow = !jelly;
       cap.receiveShadow = true;
@@ -138,9 +138,9 @@ export function createView(stage: Stage, model: LightsModel) {
       const contact = ease(lamp.age / .07);
       if (jelly) {
         const squash = lamp.age < .07 ? contact : 1 - gelSpring((lamp.age - .07) / (duration - .07));
-        const lift = Math.max(0, -squash) * .30 * lamp.scale;
-        lamp.cap.position.z = restHeight - .095 * squash * lamp.scale + lift + (lamp.fromZ - restHeight) * (1 - contact);
-        lamp.cap.scale.set(lamp.scale * (1 + .16 * squash), lamp.scale * (1 + .16 * squash), lamp.scale * (.73 - .48 * squash));
+        const lift = Math.max(0, -squash) * .39 * lamp.scale;
+        lamp.cap.position.z = restHeight - .12 * squash * lamp.scale + lift + (lamp.fromZ - restHeight) * (1 - contact);
+        lamp.cap.scale.set(lamp.scale * (1 + .23 * squash), lamp.scale * (1 + .23 * squash), lamp.scale * (.88 - .66 * squash));
       } else {
         const press = lamp.age < .07 ? contact : 1 - ease((lamp.age - .07) / .21);
         lamp.cap.position.z = lamp.age < .07 ? lamp.fromZ + (.04 - lamp.fromZ) * press : .14 - .10 * press;

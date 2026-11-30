@@ -258,12 +258,35 @@
 [data-theme=jelly] .hud-stat small { font-weight:650; }
 [data-theme=jelly] .hud-stat strong { color:var(--accent); font-weight:850; }
 [data-theme=jelly] :is(.hud-button,.hud-more summary,.level-select) {
-  border-color:var(--jelly-line);
-  background:var(--jelly-surface);
-  box-shadow:var(--shadow-sm);
+  --button-rim:var(--jelly-line);
+  --button-fill:var(--jelly-surface);
+  --button-shadow:var(--shadow-sm);
   font-weight:750;
-  transition:transform var(--jelly-spring),box-shadow var(--jelly-spring);
 }
+[data-theme=jelly] .level-select {
+  border-color:var(--button-rim);
+  background:var(--button-fill);
+  box-shadow:var(--button-shadow);
+}
+[data-theme=jelly] :is(.hud-button,.hud-more summary) {
+  position:relative;
+  isolation:isolate;
+  border-color:transparent;
+  background:none;
+}
+[data-theme=jelly] :is(.hud-button,.hud-more summary)::before {
+  content:'';
+  position:absolute;
+  inset:-1px;
+  z-index:-1;
+  border:1px solid var(--button-rim);
+  border-radius:inherit;
+  background:var(--button-fill);
+  box-shadow:var(--button-shadow);
+  pointer-events:none;
+}
+[data-theme=jelly] :is(.hud-button,.hud-more summary)::before,
+[data-theme=jelly] :is(.hud-button,.hud-more summary)>:is(svg,span) { transition:transform var(--jelly-spring); }
 [data-theme=jelly] :is(.hud-button,.hud-more summary) svg { color:var(--accent); }
 [data-theme=jelly] :is(.hud-panel,.hud-menu) {
   border-color:#fff;
@@ -278,14 +301,15 @@
   background:linear-gradient(150deg,#56367a,#392155);
   box-shadow:inset 0 1px 0 #fff5,0 4px 16px #45236236;
 }
-[data-theme=jelly] :is(.hud-button:not(:disabled):active,.hud-more summary:active) {
+[data-theme=jelly] :is(.hud-button:not(:disabled):active,.hud-more summary:active)::before,
+[data-theme=jelly] :is(.hud-button:not(:disabled):active,.hud-more summary:active)>:is(svg,span) {
   transform:var(--jelly-press);
 }
 [data-theme=jelly] :is(.hud-button:not(:disabled):active,.hud-button[aria-pressed=true],.panel-actions .hud-button:first-child,.hud-more[open] summary) {
   color:#fff;
-  border-color:#fff9;
-  background:radial-gradient(ellipse at 48% -90%,#ffffffa0,transparent 71%),linear-gradient(0deg,#41115b53,#fff0 66%),var(--accent);
-  box-shadow:inset 0 1px 1px #fff8,inset 0 -3px 0 #35174b3d,0 3px 7px #57366c3d;
+  --button-rim:#fff9;
+  --button-fill:radial-gradient(ellipse at 48% -90%,#ffffffa0,transparent 71%),linear-gradient(0deg,#41115b53,#fff0 66%),var(--accent);
+  --button-shadow:inset 0 1px 1px #fff8,inset 0 -3px 0 #35174b3d,0 3px 7px #57366c3d;
 }
 [data-theme=jelly] :is(.hud-button:not(:disabled):active,.hud-button[aria-pressed=true],.panel-actions .hud-button:first-child,.hud-more[open] summary) svg {
   color:inherit;
