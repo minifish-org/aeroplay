@@ -1,5 +1,6 @@
 export type FlightMode = 'ready' | 'playing' | 'paused' | 'over';
 export type FlightEvent = 'collect' | 'hit' | 'sector';
+export type FlightContact = { slot: number; row: number; lane: number; offset: number };
 export type FlightRow = {
   distance: number;
   safeLane: number;
@@ -92,7 +93,7 @@ export function boostFlight(state: FlightState) {
   state.messageTime = 1.5;
   return true;
 }
-export function stepFlight(state: FlightState, dt: number, random = Math.random): FlightEvent[] {
+export function stepFlight(state: FlightState, dt: number, random = Math.random, onContact?: (contact: FlightContact) => void): FlightEvent[] {
   const events: FlightEvent[] = [];
   if (state.mode !== 'playing')
     return events;
@@ -105,13 +106,15 @@ export function stepFlight(state: FlightState, dt: number, random = Math.random)
     (state.boost > 0 ? 1.55 : 1);
   state.distance += speed * dt;
   state.total += speed * dt;
-  for (const row of state.rows) {
+  for (let slot = 0; slot < state.rows.length; slot++) {
+    const row = state.rows[slot];
     const previous = row.distance;
     row.distance -= speed * dt;
     if (previous >= 0 && row.distance < 0 && !row.passed) {
       row.passed = true;
-      const hit = row.obstacles.some((lane) => Math.abs(state.x - (lane - 1) * LANE_WIDTH) < 1.18);
-      if (hit && state.invincible === 0) {
+      const hit = row.obstacles.find(lane => Math.abs(state.x - (lane - 1) * LANE_WIDTH) < 1.18);
+      if (hit !== undefined && state.invincible === 0) {
+        onContact?.({ slot, row: row.index, lane: hit, offset: state.x - (hit - 1) * LANE_WIDTH });
         state.combo = 0;
         events.push('hit');
         if (state.shield > 0) {
@@ -164,11 +167,12 @@ export class SkyRun {
   epoch = 0;
   best: number;
   events: FlightEvent[] = [];
+  contact: FlightContact | null = null;
   constructor(best = 0) { this.best = best; this.state = createFlight(); }
   get mode() { return this.state.mode; }
   start() { if (this.state.mode === 'ready' || this.state.mode === 'paused')
     this.state.mode = 'playing'; }
-  reset() { this.state = createFlight(); this.epoch++; this.events = []; }
+  reset() { this.state = createFlight(); this.epoch++; this.events = []; this.contact = null; }
   pause() { if (this.mode === 'playing')
     this.state.mode = 'paused'; }
   resume() { if (this.mode === 'paused')
@@ -201,6 +205,7 @@ export class SkyRun {
     this.state = { ...restored, mode: state.mode === 'playing' ? 'paused' : state.mode, message: '', messageTime: 0 };
     this.best = Math.max(this.best, state.score);
     this.events = [];
+    this.contact = null;
     this.epoch++;
     return true;
   }
@@ -230,7 +235,10 @@ export class SkyRun {
     steerFlight(this.state, input === 'left' ? -1 : 1);
     return before !== this.state.lane;
   }
-  step(dt: number) { this.events.push(...stepFlight(this.state, dt)); this.best = Math.max(this.best, this.state.score); }
+  step(dt: number) {
+    this.events.push(...stepFlight(this.state, dt, Math.random, contact => { this.contact = contact; }));
+    this.best = Math.max(this.best, this.state.score);
+  }
   planning() { const row = this.state.rows.filter(row => !row.passed && row.distance >= 0).sort((a, b) => a.distance - b.distance)[0]; return this.mode === 'playing' && row ? { game: 'sky' as const, epoch: this.epoch + ':' + this.state.sector, row: row.index, lane: this.state.lane, target: row.safeLane, obstacles: [...row.obstacles] } : null; }
   snapshot() { return { game: 'sky', ...structuredClone(this.state), best: this.best }; }
 }

@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, Mesh, Path, Shape, TorusGeometry } from 'three';
+import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, Mesh, Path, Shape, TorusGeometry } from 'three';
 import type { Stage } from '../../core/stage';
 import { gelDrop, gelRebound } from '../../core/gel';
 import { INK, printBackdrop } from '../../core/print';
@@ -148,9 +148,45 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
     line.castShadow = false;
     return line;
   });
-  const ground = block(40, .5, .3, INK.black, stage.content, 0, worldY(FLIGHT.ground) - .25, .25);
-  const groundLine = block(40, .045, .025, INK.paper, stage.content, 0, worldY(FLIGHT.ground) - .025, .42);
-  if (jelly) ground.material = stage.gelMaterial(0xab72ea);
+  function boundary(y: number, direction: -1 | 1, bodyHeight: number, color: number) {
+    const group = new Group();
+    group.position.y = worldY(y);
+    stage.content.add(group);
+    const strip = (height: number, thickness: number, z: number, ink: number, gel: boolean) => {
+      const geometry = new BoxGeometry(40, height, thickness, 160, 1, 1);
+      const material = gel ? stage.gelMaterial(ink) : stage.material(ink);
+      const mesh = new Mesh(geometry, material);
+      mesh.position.set(0, direction * height / 2, z);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      const positions = geometry.getAttribute('position');
+      return { mesh, geometry, positions, rest: new Float32Array(positions.array) };
+    };
+    return { group, direction, deformed: false, strips: [
+      strip(bodyHeight, .3, .25, color, jelly),
+      strip(.045, .025, .42, jelly ? 0xffd6f2 : INK.paper, false)
+    ] };
+  }
+  const ground = boundary(FLIGHT.ground, -1, .5, jelly ? 0xab72ea : INK.black);
+  const ceiling = boundary(0, 1, .38, jelly ? 0xb87fe6 : INK.black);
+  ceiling.group.visible = jelly;
+  function poseBoundary(surface: ReturnType<typeof boundary>, pulse: number) {
+    if (!surface.deformed && pulse === 0) return;
+    surface.deformed = pulse !== 0;
+    const at = worldX(FLIGHT.birdX) - surface.group.position.x;
+    const dent = pulse * (jelly ? .43 : .12) * surface.direction;
+    for (const { mesh, geometry, positions, rest } of surface.strips) {
+      for (let index = 0; index < positions.count; index++) {
+        const offset = 3 * index;
+        const x = rest[offset], y = rest[offset + 1], z = rest[offset + 2];
+        const falloff = Math.max(0, 1 - ((x - at) / 1.07) ** 2) ** 2;
+        const edgeWeight = 1 - Math.min(.74, Math.abs(y + mesh.position.y) * 1.5);
+        positions.setXYZ(index, x, y + dent * falloff * edgeWeight, z * (1 + falloff * pulse * .32));
+      }
+      positions.needsUpdate = true;
+      geometry.computeVertexNormals();
+    }
+  }
 
   const bird = new Group(), body = new Group(), sculpture = new Group();
   stage.content.add(bird);
@@ -230,28 +266,46 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
   seal.visible = false;
   stage.content.add(seal);
   let serial = model.serial, flapAt = -1, epoch = model.epoch, layoutReady = false;
-  let rebound = 1, intensity = 0;
-  const setHalf = (half: typeof pipes[number]['halves'][number], x: number, start: number, end: number, upper: boolean) => {
-    const height = Math.max(.01, (end - start) / unit), center = worldY((start + end) / 2);
-    half.shaft.position.set(x, center, 0);
-    half.shaft.scale.y = height;
+  let rebound = 1, intensity = 0, impactProgress = 1, pulse = 0;
+  const impactDuration = jelly ? .34 : .20;
+  const setHalf = (half: typeof pipes[number]['halves'][number], x: number, start: number, end: number, upper: boolean, response: number) => {
+    const direction = upper ? 1 : -1;
+    const height = Math.max(.01, (end - start) / unit);
+    const squeeze = response * Math.min(jelly ? .86 : .13, height * .48);
+    const edge = worldY(upper ? end : start) + direction * squeeze;
+    const remainingHeight = height - squeeze;
+    const center = edge + direction * remainingHeight / 2;
+    const width = 1 + response * (jelly ? .29 : .035);
+    const depth = 1 + response * (jelly ? .38 : .065);
+    const capHeight = 1 - response * (jelly ? .34 : .07);
+    const shiftedX = x + response * (jelly ? .14 : .07);
+    half.shaft.position.set(shiftedX, center, 0);
+    half.shaft.scale.set(width, remainingHeight, depth);
     if (half.side) {
-      half.side.position.set(x - (FLIGHT.pipeWidth + 8) / unit / 2 + .065, center, .418);
-      half.side.scale.y = height;
+      half.side.position.set(shiftedX - ((FLIGHT.pipeWidth + 8) / unit / 2 - .065) * width, center, .418 * depth);
+      half.side.scale.y = remainingHeight;
     }
-    const edge = worldY(upper ? end : start);
-    half.cap.position.set(x, edge + (upper ? 1 : -1) * (jelly ? .13 : .07), .02);
-    half.rim?.position.set(x, edge + (upper ? .018 : -.018), .47);
+    half.cap.position.set(shiftedX, edge + direction * (jelly ? .13 : .07) * capHeight, .02);
+    half.cap.scale.set(width, capHeight, depth);
+    if (half.rim) {
+      half.rim.position.set(shiftedX, edge + direction * .018, .47 * depth);
+      half.rim.scale.x = width;
+    }
   };
 
   return {
-    get animating() { return jelly && rebound < 1; },
+    get animating() { return impactProgress < 1 || jelly && rebound < 1; },
+    inspect() {
+      const contact = model.contact;
+      return { impact: contact?.kind ?? null, pipe: contact && 'pipe' in contact ? model.pipes.indexOf(contact.pipe) : null,
+        active: impactProgress < 1, pulse };
+    },
     draw(dt = 0) {
       const bounds = stage.bounds(), center = (bounds.left + bounds.right) / 2;
       model.setVisibleWidth(bounds.right * unit + FLIGHT.width / 2);
       const distance = stage.reducedMotion ? 0 : model.distance / unit;
       if (model.mode !== 'paused' || !layoutReady) {
-        ground.position.x = groundLine.position.x = center;
+        ground.group.position.x = ceiling.group.position.x = center;
         sun.position.x = bounds.left + .65;
         coast.position.x = bounds.left + 2.4;
         clouds.forEach((cloud, index) => {
@@ -271,6 +325,7 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
           stage.tween(body, { scale: 1, rz: 0 }, 'failure', 0);
           flapAt = -1;
           rebound = 1;
+          impactProgress = 1;
         }
       }
       if (serial !== model.serial && model.event === 'flap')
@@ -279,6 +334,13 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
         rebound = 0;
         intensity = model.event === 'hit' ? .68 : model.event === 'score' ? .42 : .56;
       }
+      if (!stage.reducedMotion && serial !== model.serial && model.event === 'hit') impactProgress = 0;
+      impactProgress = stage.reducedMotion || model.mode !== 'over' ? 1 : Math.min(1, impactProgress + dt / impactDuration);
+      pulse = impactProgress === 1 ? 0 : jelly ? gelRebound(impactProgress) : Math.sin(Math.PI * impactProgress);
+      const contact = model.contact;
+      poseBoundary(ground, contact?.kind === 'ground' ? pulse : 0);
+      poseBoundary(ceiling, contact?.kind === 'ceiling' ? pulse : 0);
+      ceiling.group.visible = jelly || contact?.kind === 'ceiling' && impactProgress < 1;
       bird.position.set(worldX(FLIGHT.birdX), worldY(model.y), .31);
       bird.rotation.z = Math.max(-.7, Math.min(.4, -model.velocity / 550));
       const flap = Math.min(1, Math.max(0, (model.time - flapAt) / .22));
@@ -293,8 +355,9 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
         if (!pipe)
           return;
         const x = worldX(pipe.x + FLIGHT.pipeWidth / 2), bottom = pipe.gapY + pipe.gap;
-        setHalf(halves[0], x, 0, pipe.gapY, true);
-        setHalf(halves[1], x, bottom, FLIGHT.ground, false);
+        const hit = contact && 'pipe' in contact && contact.pipe === pipe ? contact.kind : null;
+        setHalf(halves[0], x, 0, pipe.gapY, true, hit === 'upper-pipe' ? pulse : 0);
+        setHalf(halves[1], x, bottom, FLIGHT.ground, false, hit === 'lower-pipe' ? pulse : 0);
         marks.forEach((mark, position) => {
           mark.visible = !pipe.scored;
           mark.position.set(x - .24 + position * .24, worldY(pipe.gapY + pipe.gap / 2), .42);

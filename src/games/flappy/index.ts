@@ -30,6 +30,7 @@ export default function mount(context: GameContext) {
     model.act(input); persist(); };
   const updateHUD = createFlappyHUD(hud, model, input => { player.submitHumanInput(input); }, utility, () => player.type === 'human');
   return mountRun(context, { model, audio, continuous: true, active: () => view.animating,
+    inspect: () => ({ visual: view.inspect() }),
     render: dt => { view.draw(dt); if (serial !== model.serial) {
       serial = model.serial;
       if (model.event === 'score')

@@ -1,11 +1,13 @@
-import { CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2 } from 'three';
+import { CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, Object3D, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import type { Stage } from '../../core/stage';
 import { gelDrop, gelRebound } from '../../core/gel';
 import { INK, printBackdrop } from '../../core/print';
-import { BALL_RADIUS, FIELD, ROBOT_RADIUS, type MatchState } from './model';
+import { BALL_RADIUS, FIELD, ROBOT_RADIUS, type MatchState, type WallImpact } from './model';
 
 type Bot = { pose: Group; shell: Group; wheels: Group[] };
 type Afterimage = { group: Group; material: MeshBasicMaterial; life: number };
+type RailKind = 'side' | 'end' | 'corner' | 'goal';
+type Rail = { object: Object3D; kind: RailKind; x: number; z: number; rest: Vector3; impact: WallImpact | null; age: number };
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const settle = (value: number) => { const t = clamp(value); return t * t * (3 - 2 * t); };
 
@@ -27,6 +29,8 @@ export class PushballView {
   private afterimages: [Afterimage[], Afterimage[]] = [[], []];
   private trailClock = [0, 0];
   private trailIndex = [0, 0];
+  private rails: Rail[] = [];
+  private seenWallImpacts: (WallImpact | null)[] = [null, null, null];
 
   constructor(private stage: Stage) {
     this.jelly = stage.theme === 'jelly';
@@ -103,6 +107,10 @@ export class PushballView {
     return points;
   }
 
+  private addRail(object: Object3D, kind: RailKind, x: number, z: number) {
+    this.rails.push({ object, kind, x, z, rest: object.position.clone(), impact: null, age: 0 });
+  }
+
   private inkRegion(points: Vector2[], positive: boolean) {
     const clipped: Vector2[] = [], value = (p: Vector2) => (p.y + p.x * (this.jelly ? 0 : .72)) * (positive ? 1 : -1);
     points.forEach((p, index) => {
@@ -143,15 +151,28 @@ export class PushballView {
     center.position.y = .045;
     this.stage.content.add(center);
     for (const side of [-1, 1]) {
-      this.box(.15, .22, 13.2, INK.paper, this.stage.content, side * 6, .12, 0, true);
-      for (const end of [-1, 1]) this.box(1.2, .22, .15, INK.paper, this.stage.content, side * 3, .12, end * 9, true);
+      const wall = this.jelly ? .24 : .15, height = this.jelly ? .30 : .22;
+      const count = this.jelly ? 6 : 1, length = 13.2 / count;
+      for (let index = 0; index < count; index++) {
+        const z = (index - (count - 1) / 2) * length;
+        const rail = this.box(wall, height, length, INK.paper, this.stage.content, side * 6, height / 2 + .01, z, true);
+        if (this.jelly) rail.material = this.stage.gelMaterial(0xbda5f1);
+        this.addRail(rail, 'side', side, 0);
+      }
+      for (const end of [-1, 1]) {
+        const rail = this.box(1.2, height, wall, INK.paper, this.stage.content, side * 3, height / 2 + .01, end * 9, true);
+        if (this.jelly) rail.material = this.stage.gelMaterial(0xbda5f1);
+        this.addRail(rail, 'end', side, end);
+      }
     }
     for (let corner = 0; corner < 4; corner++) {
-      const rail = new Mesh(new TorusGeometry(FIELD.cornerRadius, .075, 8, 32, Math.PI / 2), this.stage.material(INK.paper, 0, 'metal'));
+      const material = this.jelly ? this.stage.gelMaterial(0xbda5f1) : this.stage.material(INK.paper, 0, 'metal');
+      const rail = new Mesh(new TorusGeometry(FIELD.cornerRadius, this.jelly ? .12 : .075, 8, 32, Math.PI / 2), material);
       rail.rotation.set(Math.PI / 2, 0, corner * Math.PI / 2);
       rail.position.set(corner === 0 || corner === 3 ? 3.6 : -3.6, .12, corner < 2 ? 6.6 : -6.6);
       rail.castShadow = rail.receiveShadow = true;
       this.stage.content.add(rail);
+      this.addRail(rail, 'corner', Math.sign(rail.position.x), Math.sign(rail.position.z));
     }
     for (const side of [-1, 1]) {
       const stroke = this.jelly ? .065 : .035;
@@ -171,6 +192,7 @@ export class PushballView {
     for (let x = -2.1; x < 2.4; x += .42) this.box(.025, .68, .035, INK.paper, group, x, .40, z + sign * 1.11, true);
     for (const y of [.17, .40, .63]) this.box(4.75, .025, .035, INK.paper, group, 0, y, z + sign * 1.1, true);
     this.stage.content.add(group);
+    this.addRail(group, 'goal', 0, sign);
     const stamp = new Group();
     stamp.position.z = z;
     for (const x of [-1.2, 1.2]) {
@@ -239,7 +261,52 @@ export class PushballView {
     this.trailClock[0] = this.trailClock[1] = 0;
   }
 
-  render(state: MatchState, dt: number) {
+  private drawRailImpacts(state: MatchState, impacts: readonly (WallImpact | null)[], dt: number, fresh: boolean) {
+    const duration = this.jelly ? .36 : .22;
+    if (fresh) this.seenWallImpacts.fill(null);
+    for (const rail of this.rails) {
+      rail.age += dt;
+      if (fresh || this.stage.reducedMotion || rail.age >= duration) rail.impact = null;
+    }
+    if (!this.stage.reducedMotion) for (const [index, impact] of impacts.entries()) {
+      if (!impact || this.seenWallImpacts[index] === impact) continue;
+      this.seenWallImpacts[index] = impact;
+      const age = Math.max(0, state.elapsed - impact.at);
+      if (age >= duration) continue;
+      const x = Math.sign(impact.x), z = Math.sign(impact.y);
+      const corner = Math.abs(impact.nx) > .01 && Math.abs(impact.ny) > .01;
+      const kind = corner ? 'corner' : Math.abs(impact.nx) > .01 ? 'side' : Math.abs(impact.x) < FIELD.goalWidth / 2 ? 'goal' : 'end';
+      const nearby = this.rails.filter(rail => rail.kind === kind && (rail.x === 0 || rail.x === x) && (rail.z === 0 || rail.z === z));
+      const rail = nearby.reduce<Rail | undefined>((nearest, current) =>
+        !nearest || Math.abs(impact.y - current.rest.z) < Math.abs(impact.y - nearest.rest.z) ? current : nearest, undefined);
+      if (!rail) continue;
+      if (impact.body === 'ball') this.ballRebound = age;
+      else this.contactAge[impact.body] = age;
+      if (rail.impact && rail.impact.at > impact.at) continue;
+      rail.impact = impact;
+      rail.age = age;
+    }
+    for (const rail of this.rails) {
+      const { object, impact, rest } = rail;
+      object.position.copy(rest);
+      object.scale.setScalar(1);
+      if (!impact) continue;
+      const progress = rail.age / duration;
+      const force = .45 + Math.min(.55, impact.speed / 13);
+      const squash = force * (this.jelly ? gelRebound(progress) : Math.sin(Math.PI * progress) * (1 - progress));
+      const deflection = squash * (this.jelly ? .43 : .14);
+      object.position.x += impact.nx * deflection;
+      object.position.z += impact.ny * deflection;
+      const end = rail.kind === 'end';
+      const side = rail.kind === 'side';
+      const vertical = (this.jelly ? .68 : .18) * squash;
+      object.scale.set(side ? 1 - .55 * squash : 1,
+        rail.kind === 'corner' ? 1 : 1 + vertical,
+        end ? 1 - .55 * squash : rail.kind === 'corner' ? 1 + vertical : 1);
+    }
+  }
+
+  render(state: MatchState, dt: number, impacts: readonly (WallImpact | null)[]) {
     const fresh = this.serial === null || state.elapsed < this.elapsed;
     const scored = !fresh && state.goalSerial > this.serial!;
     const visualDt = state.mode === 'paused' ? 0 : Math.max(0, dt);
@@ -267,7 +334,9 @@ export class PushballView {
     const impulse = !fresh && !scored && Math.hypot(state.ball.vx - this.ballVX, state.ball.vy - this.ballVZ) > 1.1;
     this.ballRebound = this.stage.reducedMotion ? .34 : Math.min(.34, this.ballRebound + visualDt);
     if (this.jelly && !this.stage.reducedMotion && visualDt > 0 && (impulse || scored)) this.ballRebound = 0;
-    const ballSqueeze = this.jelly ? .62 * gelRebound(this.ballRebound / .34) : 0;
+    this.drawRailImpacts(state, impacts, visualDt, fresh);
+    const ballProgress = this.ballRebound / .34;
+    const ballSqueeze = ballProgress === 1 ? 0 : this.jelly ? .62 * gelRebound(ballProgress) : .14 * Math.sin(Math.PI * ballProgress);
     this.ball.scale.set(1 + ballSqueeze * .5, 1 - ballSqueeze, 1 + ballSqueeze * .5);
     for (const side of [0, 1] as const) {
       const robot = state.robots[side], view = this.robots[side], speed = Math.hypot(robot.vx, robot.vy);
@@ -327,9 +396,14 @@ export class PushballView {
   get animating() {
     const contactDuration = this.jelly ? .34 : .14;
     if (this.goalAge < .32 || this.contactAge[0] < contactDuration || this.contactAge[1] < contactDuration ||
-      this.jelly && this.ballRebound < .34) return true;
+      this.ballRebound < .34 || this.rails.some(rail => rail.impact)) return true;
     for (const robot of this.robots) if (Math.abs(robot.shell.rotation.x) > .001) return true;
     for (const images of this.afterimages) for (const image of images) if (image.life > 0) return true;
     return false;
+  }
+
+  inspect() {
+    return { wallImpacts: this.rails.flatMap(({ impact, kind, age, object, rest }) =>
+      impact ? [{ kind, body: impact.body, x: impact.x, y: impact.y, age, offset: object.position.distanceTo(rest) }] : []) };
   }
 }

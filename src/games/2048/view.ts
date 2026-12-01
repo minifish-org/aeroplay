@@ -11,6 +11,11 @@ const colors = [INK.paper, INK.paper, INK.yellow, INK.yellow, INK.red, INK.red, 
 const jellyColors = [0x55c3ed, 0xf684c7, 0xffb942, 0x4cd9a3, 0xb989fa, 0xff9078, 0x8d7bed, 0xf07ab4, 0xffa349];
 const css = (ink: number) => '#' + ink.toString(16).padStart(6, '0');
 type MergeContact = { axis: 'x' | 'y'; offset: number };
+const rimDirections = {
+  left: { axis: 'x', sign: -1 }, right: { axis: 'x', sign: 1 },
+  up: { axis: 'y', sign: 1 }, down: { axis: 'y', sign: -1 }
+} as const;
+type RimDirection = keyof typeof rimDirections;
 
 function cushionGeometry() {
   const geometry = new SphereGeometry(1, 40, 28);
@@ -49,11 +54,18 @@ export function createView(stage: Stage, model: MergeModel) {
   paper.material = stage.material(trayColor, 0, 'paper');
   paper.position.z = -.065;
   frame.add(base, paper);
-  for (const [x, y, w, h] of [[0, 3.06, 6.12, .025], [0, -3.06, 6.12, .025], [-3.06, 0, .025, 6.12], [3.06, 0, .025, 6.12]]) {
-    const edge = stage.box(w, h, .025, jelly ? 0xdca5e8 : INK.black, .003);
-    edge.position.set(x, y, .025);
+  const rims = (Object.keys(rimDirections) as RimDirection[]).map(direction => {
+    const { axis, sign } = rimDirections[direction];
+    const width = jelly ? .14 : .025;
+    const edge = stage.box(axis === 'x' ? width : 6.12, axis === 'y' ? width : 6.12,
+      jelly ? .16 : .025, jelly ? 0xbe92e5 : INK.black, jelly ? .048 : .003);
+    if (jelly) edge.material = stage.gelMaterial(0xbe92e5);
+    edge.position.set(axis === 'x' ? sign * 3.06 : 0, axis === 'y' ? sign * 3.06 : 0, jelly ? .068 : .025);
     frame.add(edge);
-  }
+    return { edge, axis, sign, direction, rest: edge.position[axis] };
+  });
+  const rimTime = jelly ? .34 : .18;
+  let rimHit: { rail: typeof rims[number]; age: number } | null = null;
   stage.gridBounds(4, 4, 6, 6);
   const cushion = jelly ? cushionGeometry() : null;
 
@@ -103,6 +115,19 @@ export function createView(stage: Stage, model: MergeModel) {
   let previous = [...model.grid.flat()], lastChanges: TileChange[] = [], initialized = false;
   const merged = new Set<number>();
 
+  function drawRim(dt: number) {
+    if (!rimHit) return;
+    rimHit.age = stage.reducedMotion || model.mode === 'paused' ? rimTime : Math.min(rimTime, rimHit.age + dt);
+    const { rail, age } = rimHit;
+    const t = age / rimTime;
+    const bounce = t === 1 ? 0 : jelly ? gelRebound(t) : Math.sin(Math.PI * t) * (1 - t);
+    rail.edge.position[rail.axis] = rail.rest + rail.sign * bounce * (jelly ? .19 : .065);
+    rail.edge.scale[rail.axis] = 1 - bounce * (jelly ? .61 : .25);
+    rail.edge.scale.z = 1 + bounce * (jelly ? .72 : .18);
+    if (jelly) frame.position[rail.axis] = rail.sign * .035 * bounce;
+    if (t === 1) rimHit = null;
+  }
+
   function anchor(cell: number) {
     const tile = tiles[cell];
     if (tile.group.visible) return tile.group.position.clone();
@@ -116,6 +141,7 @@ export function createView(stage: Stage, model: MergeModel) {
     return { ...p, z: .24 };
   }
   const draw = (dt: number) => {
+    drawRim(Math.max(0, dt));
     const values = model.grid.flat(), next = values.join(',') + ':' + model.moves + ':' + model.epoch;
     if (next !== signature) {
       const anchors = previous.map((_, cell) => anchor(cell));
@@ -252,13 +278,19 @@ export function createView(stage: Stage, model: MergeModel) {
     }
   };
   return Object.assign(draw, {
-    active: () => moving,
-    inspect: () => ({ active: moving, elapsed, reversing, ghosts: ghosts.filter(ghost => ghost.group.visible).length }),
+    active: () => moving || rimHit !== null,
+    inspect: () => ({ active: moving, elapsed, reversing, ghosts: ghosts.filter(ghost => ghost.group.visible).length,
+      rimImpact: rimHit ? { side: rimHit.rail.direction, offset: rimHit.rail.edge.position[rimHit.rail.axis] - rimHit.rail.rest } : null }),
     bump(input: unknown) {
-      const direction = ({ left: [-1, 0], right: [1, 0], up: [0, 1], down: [0, -1] } as Record<string, number[]>)[String(input)];
-      if (!direction || stage.reducedMotion) return;
-      frame.position.set(direction[0] * .07, direction[1] * .07, 0);
-      stage.tween(frame, { x: 0, y: 0 }, 'failure', .18);
+      const rail = rims.find(rail => rail.direction === input);
+      if (!rail || stage.reducedMotion) return;
+      if (rimHit) drawRim(rimTime);
+      rimHit = { rail, age: 0 };
+      if (!jelly) {
+        frame.position.set(0, 0, 0);
+        frame.position[rail.axis] = rail.sign * .07;
+        stage.tween(frame, { x: 0, y: 0 }, 'failure', rimTime);
+      }
     }
   });
 }

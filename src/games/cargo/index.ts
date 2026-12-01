@@ -64,6 +64,6 @@ export default function mount(context: GameContext) {
       audio.play(model.mode === 'won' ? 'win' : model.moves < lastMoves ? 'select' : model.pushes > lastPushes ? 'collect' : 'move');
       lastMoves = model.moves;
       lastPushes = model.pushes;
-    } view.render(model, dt); }, active: () => view.animating, refresh: () => { refresh(thinking, message); autoAdvance(); }, persist, swipe: true,
+    } view.render(model, dt); }, active: () => view.animating, inspect: () => ({ visual: view.inspect() }), refresh: () => { refresh(thinking, message); autoAdvance(); }, persist, swipe: true,
     keys: key => ({ ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', ArrowLeft: 'left', w: 'up', d: 'right', s: 'down', a: 'left', z: 'undo', Z: 'undo' } as Record<string, string>)[key], rejected: input => { view.bump(input, model); audio.play('hit'); }, dispose: () => { window.clearTimeout(autoNext); job?.abort(); } });
 }

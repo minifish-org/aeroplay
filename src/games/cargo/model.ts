@@ -41,21 +41,22 @@ export function neighbor(board: CargoBoard, cell: number, direction: CargoDirect
     ? -1
     : y * board.width + x;
 }
+export function probeCargoStep(board: CargoBoard, state: CargoState, direction: CargoDirection) {
+  const target = neighbor(board, state.player, direction);
+  if (!board.floor.includes(target)) return { target, crate: -1, destination: target, blocked: true };
+  const crate = state.crates.indexOf(target);
+  const destination = crate < 0 ? target : neighbor(board, target, direction);
+  return { target, crate, destination, blocked: crate >= 0 && (!board.floor.includes(destination) || state.crates.includes(destination)) };
+}
 export function moveCargo(board: CargoBoard, state: CargoState, direction: CargoDirection): {
   state: CargoState;
   pushed: boolean;
 } | null {
-  const target = neighbor(board, state.player, direction);
-  if (!board.floor.includes(target))
-    return null;
-  const crateIndex = state.crates.indexOf(target), crates = [...state.crates];
-  if (crateIndex >= 0) {
-    const beyond = neighbor(board, target, direction);
-    if (!board.floor.includes(beyond) || crates.includes(beyond))
-      return null;
-    crates[crateIndex] = beyond;
-  }
-  return { state: { player: target, crates }, pushed: crateIndex >= 0 };
+  const step = probeCargoStep(board, state, direction);
+  if (step.blocked) return null;
+  const crates = [...state.crates];
+  if (step.crate >= 0) crates[step.crate] = step.destination;
+  return { state: { player: step.target, crates }, pushed: step.crate >= 0 };
 }
 export function cargoSolved(board: CargoBoard, state: CargoState) {
   return state.crates.every((cell) => board.goals.includes(cell));

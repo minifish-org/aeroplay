@@ -22,6 +22,7 @@ export type FlightMotion = {
   pipes: FlightPipe[];
   passed: number;
 };
+type FlightContact = { kind: 'ceiling' | 'ground' } | { kind: 'upper-pipe' | 'lower-pipe'; pipe: FlightPipe };
 type SavedFlight = FlightMotion & {
   version: 1;
   mode: 'playing' | 'paused' | 'over';
@@ -31,13 +32,19 @@ type SavedFlight = FlightMotion & {
   perfect: boolean;
 };
 export const flightSpeed = (passed: number) => Math.min(170, 110 + passed * 2);
-export function flightCollision(y: number, pipes: FlightPipe[], margin = 0) {
+function flightContact(y: number, pipes: FlightPipe[], margin = 0): FlightContact | null {
   const radius = FLIGHT.radius + margin;
-  if (y - radius < 0 || y + radius > FLIGHT.ground)
-    return true;
-  return pipes.some((pipe) => FLIGHT.birdX + FLIGHT.radius > pipe.x - 4 &&
-    FLIGHT.birdX - FLIGHT.radius < pipe.x + FLIGHT.pipeWidth + 4 &&
-    (y - radius < pipe.gapY || y + radius > pipe.gapY + pipe.gap));
+  if (y - radius < 0) return { kind: 'ceiling' };
+  if (y + radius > FLIGHT.ground) return { kind: 'ground' };
+  for (const pipe of pipes) {
+    if (!(FLIGHT.birdX + FLIGHT.radius > pipe.x - 4 && FLIGHT.birdX - FLIGHT.radius < pipe.x + FLIGHT.pipeWidth + 4)) continue;
+    if (y - radius < pipe.gapY) return { kind: 'upper-pipe', pipe };
+    if (y + radius > pipe.gapY + pipe.gap) return { kind: 'lower-pipe', pipe };
+  }
+  return null;
+}
+export function flightCollision(y: number, pipes: FlightPipe[], margin = 0) {
+  return flightContact(y, pipes, margin) !== null;
 }
 /** The same physics step is used by live flight and its future observation. */
 export function advanceFlight(state: FlightMotion, dt: number) {
@@ -45,7 +52,8 @@ export function advanceFlight(state: FlightMotion, dt: number) {
   const velocity = state.velocity + FLIGHT.gravity * dt;
   const y = state.y + velocity * dt;
   const pipes = state.pipes.map((pipe) => ({ ...pipe, x: pipe.x - distance }));
-  const alive = !flightCollision(y, pipes);
+  const contact = flightContact(y, pipes);
+  const alive = contact === null;
   const gates: boolean[] = [];
   for (const pipe of pipes) {
     if (!pipe.scored &&
@@ -64,6 +72,7 @@ export function advanceFlight(state: FlightMotion, dt: number) {
     },
     distance,
     alive,
+    contact,
     gates
   };
 }
@@ -122,6 +131,7 @@ export function createFlappyModel(best = 0, random = Math.random) {
     y: FLIGHT.height / 2, velocity: 0, pipes: [] as FlightPipe[], passed: 0,
     score: 0, best: Math.max(0, best), distance: 0, time: 0, epoch: 0,
     perfect: false, flash: 0, serial: 0, event: '' as '' | 'flap' | 'score' | 'hit',
+    contact: null as FlightContact | null,
     setVisibleWidth(width: number) { if (Number.isFinite(width))
       visibleWidth = Math.max(FLIGHT.width, Math.min(1800, width)); },
     spawn(x = FLIGHT.width + 28, passed?: number) {
@@ -142,6 +152,7 @@ export function createFlappyModel(best = 0, random = Math.random) {
       model.distance = 0;
       model.flash = 0;
       model.perfect = false;
+      model.contact = null;
       model.event = '';
       model.serial++;
     },
@@ -182,6 +193,7 @@ export function createFlappyModel(best = 0, random = Math.random) {
         model.flash = Math.max(0, model.flash - tick);
         if (!result.alive) {
           model.mode = 'over';
+          model.contact = result.contact;
           model.event = 'hit';
           model.serial++;
         }
@@ -225,7 +237,7 @@ export function createFlappyModel(best = 0, random = Math.random) {
         !Array.isArray(run.pipes) || run.pipes.length < 1 || run.pipes.length > 12 ||
         !run.pipes.every(pipe => pipe && typeof pipe === 'object' && finite(pipe.x, -80, 2300) && finite(pipe.gap, 142, 200) && finite(pipe.gapY, 0, FLIGHT.ground - pipe.gap) && typeof pipe.scored === 'boolean'))
         return false;
-      Object.assign(model, { y: run.y, velocity: run.velocity, pipes: run.pipes.map(pipe => ({ ...pipe })), passed: run.passed, score: run.score, distance: run.distance, time: run.time, perfect: run.perfect, mode: run.mode === 'over' ? 'over' : 'paused', event: '', flash: 0 });
+      Object.assign(model, { y: run.y, velocity: run.velocity, pipes: run.pipes.map(pipe => ({ ...pipe })), passed: run.passed, score: run.score, distance: run.distance, time: run.time, perfect: run.perfect, mode: run.mode === 'over' ? 'over' : 'paused', event: '', contact: null, flash: 0 });
       model.best = Math.max(model.best, model.score);
       model.epoch++;
       model.serial++;

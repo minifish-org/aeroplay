@@ -14,7 +14,7 @@ export default function mount(context: GameContext) {
   const model = new PushballRun(store.load('wins', 0), store.load('matches', 0)), view = new PushballView(stage), audio = new GameAudio('pushball'), opponent = new Player(new TamevPlayer());
   let disposed = false, loading = false, modelReady = false, error = '', selectedPlan = 'Waiting for kickoff', goal = 0, storedMatches = model.matches;
   const controls = pushballHUD(hud, model, () => { void startMatch(); }, togglePause, () => opponent.retry(), () => stage.available, (x, y) => stage.groundDirection(x, y));
-  const render = (dt = 0) => { audio.sync(); const elapsed = model.mode === 'paused' || hud.helpOpen || loading ? 0 : dt; view.render(model.state, elapsed); controls.refresh(loading, error, opponent.error); hud.enforceGraphics(); stage.advance(elapsed); stage.render(); };
+  const render = (dt = 0) => { audio.sync(); const elapsed = model.mode === 'paused' || hud.helpOpen || loading ? 0 : dt; view.render(model.state, elapsed, model.wallImpacts); controls.refresh(loading, error, opponent.error); hud.enforceGraphics(); stage.advance(elapsed); stage.render(); };
   const active = () => !disposed && !document.hidden && !hud.helpOpen && !loading && model.mode !== 'paused' && (model.mode === 'playing' || stage.animating || view.animating);
   const loop = new GameLoop(dt => {
     if (hud.helpOpen || document.hidden || model.mode !== 'playing')
@@ -121,7 +121,7 @@ export default function mount(context: GameContext) {
     } | null;
     lastDecision: unknown;
     pending: number;
-  }; return JSON.stringify({ ...model.snapshot(), coordinates: 'Field center origin; x right, y down. Blue attacks top, coral bottom.', ...stage.inspect(), player: human.diagnostics(), ai: { ...local, provider: 'TAMEV + Planning', ...opponent.diagnostics(), plan: selectedPlan, modelReady, loading, modelInitializations: local.info?.initializations ?? 0, lastDecision: local.lastDecision, pending: local.pending, controllerPending: opponent.diagnostics().pending } }); };
+  }; return JSON.stringify({ ...model.snapshot(), coordinates: 'Field center origin; x right, y down. Blue attacks top, coral bottom.', ...stage.inspect(), visual: view.inspect(), player: human.diagnostics(), ai: { ...local, provider: 'TAMEV + Planning', ...opponent.diagnostics(), plan: selectedPlan, modelReady, loading, modelInitializations: local.info?.initializations ?? 0, lastDecision: local.lastDecision, pending: local.pending, controllerPending: opponent.diagnostics().pending } }); };
   window.advanceTime = ms => { loop.advance(ms); };
   audio.bind(hud, () => model.mode === 'playing' && !hud.helpOpen && !loading && stage.available);
   wake();

@@ -125,6 +125,33 @@ for (const mode of ['ready', 'paused', 'over']) {
   assert.deepEqual(s, before);
 }
 {
+  const match = playing();
+  match.ball = { x: 5.56, y: 0, vx: 9, vy: 0 };
+  const withoutObserver = structuredClone(match), hits = [];
+  p.stepMatch(match, [idle(), idle()], .04, hit => hits.push(hit));
+  p.stepMatch(withoutObserver, [idle(), idle()], .04);
+  assert.deepEqual(match, withoutObserver, 'Observing a wall hit leaves the ball physics unchanged');
+  assert.equal(hits.length, 1);
+  assert.deepEqual([hits[0].body, hits[0].x, hits[0].nx, hits[0].ny], ['ball', 6, 1, 0]);
+
+  const run = new p.PushballRun();
+  run.state = playing();
+  run.state.robots[0].x = 5.26;
+  const right = { x: 1, y: 0, dash: false };
+  run.act(0, right);
+  run.step(1 / 60);
+  const firstHit = run.wallImpacts[0];
+  assert.equal(firstHit.x, 6);
+  for (let tick = 0; tick < 24; tick++) {
+    run.act(0, right);
+    run.step(1 / 60);
+  }
+  assert.equal(run.wallImpacts[0], firstHit, 'Holding the robot against the wall does not restart the feedback');
+  run.act(0, { ...right, dash: true });
+  run.step(1 / 60);
+  assert(run.wallImpacts[0].speed > firstHit.speed, 'Dashing into the same wall produces a new stronger impact');
+}
+{
   const s = playing(), before = structuredClone(s.robots);
   step(s, [{ x: 1, y: 0, dash: false }, { x: 1, y: 1, dash: false }], .5);
   for (let side = 0;side < 2;side++)assert(Math.abs(Math.hypot(s.robots[side].x - before[side].x, s.robots[side].y - before[side].y) - p.MOVE_SPEED * .5) < 1e-8);

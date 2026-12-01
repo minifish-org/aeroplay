@@ -2,10 +2,11 @@ import { BufferGeometry, CircleGeometry, Color, CurvePath, ExtrudeGeometry, Floa
 import type { Stage } from '../../core/stage';
 import { gelDrop, gelRebound } from '../../core/gel';
 import { INK, printBackdrop } from '../../core/print';
-import { LANE_WIDTH, type SkyRun } from './model';
+import { LANE_WIDTH, type FlightContact, type SkyRun } from './model';
 
 type Relief = { group: Group; face: Mesh; x: number; z: number; index: number };
 type Cloud = { group: Group; z: number };
+type BarrierImpact = { contact: FlightContact; barrier: Group; age: number };
 const ENCOUNTER_Z = 2;
 const COLLECTION_SECONDS = .34;
 
@@ -25,6 +26,9 @@ export class SkyView {
   private reliefs: Relief[] = [];
   private clouds: Cloud[] = [];
   private rows: { ring: Group; barriers: Group[] }[] = [];
+  private spareBarrier: Group;
+  private barrierImpact: BarrierImpact | null = null;
+  private lastContact: FlightContact | null = null;
   private epoch = -1;
   private sector = 0;
   private mode = '';
@@ -113,25 +117,64 @@ export class SkyView {
         registration.castShadow = false;
         ring.add(registration);
       }
-      const barriers: Group[] = [];
-      for (let lane = 0; lane < 3; lane++) {
-        const barrier = new Group();
-        const backing = stage.box(2.36, 2.36, this.jelly ? .46 : .26, INK.black, this.jelly ? .22 : .025);
-        if (this.jelly) backing.material = stage.gelMaterial(0xf2549d);
-        barrier.add(backing);
-        for (const angle of [-Math.PI / 4, Math.PI / 4]) {
-          const cross = stage.box(2.6, this.jelly ? .26 : .38, .3, this.jelly ? 0x9b2468 : INK.red, this.jelly ? .065 : .025);
-          cross.position.z = this.jelly ? .30 : .22;
-          cross.rotation.z = angle;
-          barrier.add(cross);
-        }
-        barrier.position.x = (lane - 1) * LANE_WIDTH;
-        stage.content.add(barrier);
-        barriers.push(barrier);
-      }
+      const barriers = Array.from({ length: 3 }, () => this.makeBarrier());
       stage.content.add(ring);
       this.rows.push({ ring, barriers });
     }
+    this.spareBarrier = this.makeBarrier();
+  }
+
+  private makeBarrier() {
+    const barrier = new Group();
+    const backing = this.stage.box(2.36, 2.36, this.jelly ? .46 : .26, INK.black, this.jelly ? .22 : .025);
+    if (this.jelly) backing.material = this.stage.gelMaterial(0xf2549d);
+    barrier.add(backing);
+    for (const angle of [-Math.PI / 4, Math.PI / 4]) {
+      const cross = this.stage.box(2.6, this.jelly ? .26 : .38, .3, this.jelly ? 0x9b2468 : INK.red, this.jelly ? .065 : .025);
+      cross.position.z = this.jelly ? .30 : .22;
+      cross.rotation.z = angle;
+      barrier.add(cross);
+    }
+    barrier.visible = false;
+    this.stage.content.add(barrier);
+    return barrier;
+  }
+
+  private releaseBarrier() {
+    if (!this.barrierImpact) return;
+    this.spareBarrier = this.barrierImpact.barrier;
+    this.spareBarrier.visible = false;
+    this.spareBarrier.rotation.set(0, 0, 0);
+    this.spareBarrier.scale.setScalar(1);
+    this.barrierImpact = null;
+  }
+
+  private drawBarrierImpact(contact: FlightContact | null, dt: number) {
+    if (contact !== this.lastContact) {
+      this.lastContact = contact;
+      this.releaseBarrier();
+      if (contact && !this.stage.reducedMotion) {
+        const barriers = this.rows[contact.slot].barriers;
+        this.barrierImpact = { contact, barrier: barriers[contact.lane], age: 0 };
+        // The hit barrier stays at the encounter plane even if flight reuses its row.
+        barriers[contact.lane] = this.spareBarrier;
+      }
+    }
+    const impact = this.barrierImpact;
+    if (!impact) return;
+    const duration = this.jelly ? .36 : .22;
+    impact.age += dt;
+    if (impact.age >= duration) {
+      this.releaseBarrier();
+      return;
+    }
+    const pressure = gelRebound(impact.age / duration), { barrier } = impact;
+    const { lane, offset } = impact.contact;
+    const recoil = pressure * (this.jelly ? 1 : .3);
+    barrier.visible = true;
+    barrier.position.set((lane - 1) * LANE_WIDTH - .13 * offset * recoil, 1.22 - .16 * recoil, ENCOUNTER_Z - .48 * recoil);
+    barrier.rotation.set(-.28 * recoil, -.25 * offset * recoil, .09 * offset * recoil);
+    barrier.scale.set(1 + .24 * recoil, 1 - .31 * recoil, 1 - .69 * recoil);
   }
 
   private makeJellyWater() {
@@ -362,6 +405,8 @@ export class SkyView {
       this.ship.scale.setScalar(1);
       this.rebound = .36;
       this.lane = state.lane;
+      this.releaseBarrier();
+      this.lastContact = model.contact;
       if (this.ready) this.stage.tween(this.ship, { y: this.ship.position.y, rx: this.ship.rotation.x, scale: 1 }, 'settle', 0);
       this.ready = true;
     }
@@ -380,6 +425,7 @@ export class SkyView {
     this.rings = state.rings;
     this.lastShield = state.shield;
     const visualDt = state.mode === 'paused' ? 0 : dt;
+    this.drawBarrierImpact(model.contact, visualDt);
     const boost = Number(state.boost > 0);
     if (this.jelly) {
       if (!fresh && !this.stage.reducedMotion && (hit || collected || state.lane !== this.lane || boost && !this.boostBlend)) {
@@ -399,12 +445,14 @@ export class SkyView {
     const travel = this.stage.reducedMotion ? 0 : state.total;
     this.clouds.forEach(({ group, z }) => { group.position.z = ((z + travel * .19 + 130) % 130) - 130; });
     this.reliefs.forEach(({ group, z, index }) => { group.position.z = index === 0 ? z : ((z + travel * .12 + 120) % 128) - 120; });
+    const impact = this.barrierImpact?.contact;
     state.rows.forEach((row, index) => {
       const view = this.rows[index];
       view.ring.position.set((row.safeLane - 1) * LANE_WIDTH, 1.22, ENCOUNTER_Z - row.distance);
       view.ring.visible = !row.passed;
       view.barriers.forEach((barrier, lane) => {
-        barrier.visible = row.obstacles.includes(lane) && row.distance > -5;
+        const replaced = impact?.slot === index && impact.row === row.index && impact.lane === lane;
+        barrier.visible = row.obstacles.includes(lane) && row.distance > -5 && !replaced;
         barrier.position.set((lane - 1) * LANE_WIDTH, 1.22, ENCOUNTER_Z - row.distance);
       });
     });
@@ -429,5 +477,11 @@ export class SkyView {
     }
   }
 
-  get animating() { return this.collectionTime > 0 || this.jelly && this.rebound < .36; }
+  get animating() { return this.barrierImpact !== null || this.collectionTime > 0 || this.jelly && this.rebound < .36; }
+
+  inspect() {
+    const impact = this.barrierImpact;
+    return { barrierImpact: impact ? { row: impact.contact.row, lane: impact.contact.lane,
+      age: impact.age, scale: impact.barrier.scale.toArray() } : null };
+  }
 }

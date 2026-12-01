@@ -2,7 +2,7 @@ import { CylinderGeometry, Group, Mesh } from 'three';
 import type { Stage } from '../../core/stage';
 import { gelDrop, gelRebound } from '../../core/gel';
 import { disposePrintBackdrop, INK, printBackdrop } from '../../core/print';
-import { cargoCorner, type CargoRun } from './model';
+import { cargoCorner, DIRECTIONS, probeCargoStep, type CargoRun } from './model';
 
 type Parcel = {
   root: Group; shell: Group; stamp: Group; body: Mesh;
@@ -10,6 +10,14 @@ type Parcel = {
   moved: boolean; docked: boolean; arriving: boolean;
 };
 type Dock = { cell: number; brackets: Mesh[] };
+type Impact = {
+  direction: typeof DIRECTIONS[number];
+  age: number;
+  obstacle: number;
+  pushed: number;
+  blocker: number;
+  barrier: Group | undefined;
+};
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const settle = (value: number) => { const t = clamp(value); return t * t * (3 - 2 * t); };
 const directions: Record<string, readonly [number, number]> = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
@@ -23,6 +31,7 @@ export class CargoView {
   private arms: Group[] = [];
   private crates: Parcel[] = [];
   private docks: Dock[] = [];
+  private barriers = new Map<number, Group>();
   private hint = new Group();
   private crane = new Group();
   private boat = new Group();
@@ -43,9 +52,7 @@ export class CargoView {
   private toZ = 0;
   private pushing = false;
   private reversing = false;
-  private rejection = .16;
-  private rejectX = 0;
-  private rejectZ = 0;
+  private impact: Impact | null = null;
   private readonly jelly: boolean;
 
   constructor(private stage: Stage) {
@@ -95,9 +102,11 @@ export class CargoView {
   }
 
   private build(model: CargoRun) {
+    this.clearImpact();
     this.world.clear();
     this.crates = [];
     this.docks = [];
+    this.barriers.clear();
     this.level = model.level;
     this.state = null;
     const { width, height, floor, goals } = model.board;
@@ -109,18 +118,27 @@ export class CargoView {
     this.box(width + .09, .15, height + .09, INK.paper, this.world, 0, -.075, 0, 'paper');
     for (let cell = 0; cell < width * height; cell++) {
       const x = this.x(cell, model), z = this.z(cell, model);
-      if (floor.includes(cell)) {
+      const walkable = floor.includes(cell);
+      const edge = Math.abs(x) === (width - 1) / 2 || Math.abs(z) === (height - 1) / 2;
+      if (walkable && !edge) {
         this.box(.973, .035, .973, cell % 5 ? INK.paper : 0xdfd1b3, this.world, x, .0175, z, 'paper');
       } else {
-        if (this.jelly) {
+        const anchor = new Group(), barrier = new Group();
+        anchor.position.set(x, 0, z);
+        anchor.add(barrier);
+        this.world.add(anchor);
+        this.barriers.set(cell, barrier);
+        if (walkable) {
+          this.box(.973, .035, .973, cell % 5 ? INK.paper : 0xdfd1b3, barrier, 0, .0175, 0, 'paper');
+        } else if (this.jelly) {
           const color = cell % 2 ? 0x907de7 : 0x7463d5;
           const wall = this.stage.box(.965, .43, .965, color, .15);
           wall.material = this.stage.gelMaterial(color);
-          wall.position.set(x, .235, z);
-          this.world.add(wall);
+          wall.position.y = .235;
+          barrier.add(wall);
         } else {
-          this.box(.965, .35, .965, INK.black, this.world, x, .21, z);
-          this.box(.91, .035, .91, 0x454944, this.world, x, .402, z);
+          this.box(.965, .35, .965, INK.black, barrier, 0, .21);
+          this.box(.91, .035, .91, 0x454944, barrier, 0, .402);
         }
       }
       if (goals.includes(cell)) {
@@ -293,7 +311,7 @@ export class CargoView {
     });
     this.lifetime = this.jelly ? this.pushing ? .40 : .34 : this.duration + (receipt ? .24 : this.pushing ? .08 : 0);
     this.elapsed = transition && !this.stage.reducedMotion ? 0 : this.lifetime;
-    this.rejection = .16;
+    this.clearImpact();
     this.state = model.state;
     this.epoch = model.epoch;
     this.moves = model.moves;
@@ -306,26 +324,38 @@ export class CargoView {
     if (model.state !== this.state) this.sync(model);
     if (model.mode !== 'paused') {
       this.elapsed = Math.min(this.lifetime, this.elapsed + Math.max(0, dt));
-      this.rejection = Math.min(.16, this.rejection + Math.max(0, dt));
     }
+    if (this.impact) {
+      this.impact.age += Math.max(0, dt);
+      if (this.impact.age >= this.impactDuration || model.mode !== 'playing' || this.stage.reducedMotion) this.clearImpact();
+    }
+    const impact = this.impact;
+    const progress = impact ? impact.age / this.impactDuration : 0;
+    const approach = settle(progress / .10) * (1 - settle((progress - .10) / .36));
+    const pulse = this.jelly ? gelRebound((progress - .10) / .90) : Math.sin(progress * Math.PI);
+    const dx = impact?.direction.x ?? 0, dz = impact?.direction.y ?? 0;
+    if (impact?.barrier) this.squash(impact.barrier, dx, dz, pulse * (this.jelly ? .48 : .065), pulse * (this.jelly ? .17 : .045));
     const brace = this.pushing ? .04 : 0;
     const step = clamp((this.elapsed - brace) / (this.duration - brace));
     const travel = settle(step), stride = Math.sin(step * Math.PI * 2) * (this.reversing ? -1 : 1);
     const reach = this.pushing ? settle(this.elapsed / .04) * (1 - settle((this.elapsed - this.duration) / .08)) : 0;
     this.courier.position.set(this.fromX + (this.toX - this.fromX) * travel, .035, this.fromZ + (this.toZ - this.fromZ) * travel);
-    this.body.rotation.x = this.pushing ? reach * .06 : Math.sin(step * Math.PI) * (this.reversing ? -.045 : .045);
-    const rejected = this.stage.reducedMotion ? 0 : Math.sin(this.rejection / .16 * Math.PI);
-    this.body.position.set(this.rejectX * rejected, 0, this.rejectZ * rejected);
+    this.body.rotation.x = (this.pushing ? reach * .06 : Math.sin(step * Math.PI) * (this.reversing ? -.045 : .045)) + pulse * (this.jelly ? .24 : .055);
+    this.body.position.set(0, 0, approach * (this.jelly ? .23 : .075) + pulse * (this.jelly ? .075 : .025));
     this.legs[0].rotation.x = stride * .40;
     this.legs[1].rotation.x = -stride * .40;
-    this.arms.forEach(arm => { arm.position.z = .09 + reach * .22; arm.rotation.x = -.18 - reach * .62; });
+    const impactReach = impact && impact.pushed >= 0 ? approach : 0;
+    this.arms.forEach(arm => { arm.position.z = .09 + reach * .22 + impactReach * .22; arm.rotation.x = -.18 - reach * .62 - impactReach * .42; });
     if (this.jelly) {
       const bounce = this.stage.reducedMotion ? 0 : gelRebound(this.elapsed / this.lifetime) * (this.pushing ? .57 : .45);
-      this.body.scale.set(1 + bounce * .5, 1 - bounce, 1 + bounce * .54);
+      this.body.scale.set(1 + bounce * .5 + pulse * .23, 1 - bounce + pulse * .28, 1 + bounce * .54 - pulse * .42);
+    } else {
+      this.body.scale.set(1, 1, 1 - pulse * .045);
     }
     const receipt = settle((this.elapsed - this.duration) / (this.jelly ? .12 : .24));
-    this.crates.forEach(parcel => {
+    this.crates.forEach((parcel, index) => {
       parcel.root.position.set(parcel.fromX + (parcel.toX - parcel.fromX) * travel, 0, parcel.fromZ + (parcel.toZ - parcel.fromZ) * travel);
+      parcel.shell.position.set(0, 0, 0);
       const weight = parcel.moved ? Math.sin(step * Math.PI) * .018 : 0;
       parcel.shell.rotation.x = -(parcel.toZ - parcel.fromZ) * weight;
       parcel.shell.rotation.z = (parcel.toX - parcel.fromX) * weight;
@@ -333,7 +363,12 @@ export class CargoView {
         const compression = parcel.moved && !this.stage.reducedMotion
           ? (parcel.arriving ? .70 : .58) * gelRebound((this.elapsed - .095) / (this.lifetime - .095)) : 0;
         parcel.shell.scale.set(1 + compression * .50, 1 - compression, 1 + compression * .47);
+      } else parcel.shell.scale.setScalar(1);
+      if (impact?.pushed === index) {
+        const reach = this.jelly ? impact.blocker < 0 ? .14 : .24 : .035;
+        this.squash(parcel.shell, dx, dz, pulse * (this.jelly ? .44 : .065), approach * reach + pulse * .025);
       }
+      if (impact?.blocker === index) this.squash(parcel.shell, dx, dz, pulse * (this.jelly ? .39 : .055), pulse * (this.jelly ? .14 : .034));
       parcel.stamp.visible = parcel.docked && (!parcel.arriving || receipt > 0);
       parcel.stamp.scale.setScalar(parcel.arriving ? Math.max(.001, receipt) : 1);
     });
@@ -358,14 +393,43 @@ export class CargoView {
     this.crane.position.set(model.board.width / 2 + .1 + margin * .45, 0, -model.board.height / 2 + .5);
   }
 
-  get animating() { return this.elapsed < this.lifetime || this.rejection < .16; }
+  private get impactDuration() { return this.jelly ? .34 : .19; }
+  get animating() { return this.elapsed < this.lifetime || !!this.impact; }
 
-  bump(input: unknown, _model: CargoRun) {
-    const d = directions[input as string];
-    if (!d || this.stage.reducedMotion) return;
-    const angle = this.courier.rotation.y;
-    this.rejectX = (d[0] * Math.cos(angle) - d[1] * Math.sin(angle)) * .075;
-    this.rejectZ = (d[0] * Math.sin(angle) + d[1] * Math.cos(angle)) * .075;
-    this.rejection = 0;
+  private squash(group: Group, x: number, z: number, compression: number, travel: number) {
+    group.position.set(x * travel, 0, z * travel);
+    group.scale.set(1 + compression * (x ? -1 : .25), 1 + compression * .68, 1 + compression * (z ? -1 : .25));
+  }
+
+  private clearImpact() {
+    const barrier = this.impact?.barrier;
+    barrier?.position.set(0, 0, 0);
+    barrier?.scale.setScalar(1);
+    this.impact = null;
+  }
+
+  inspect() {
+    const impact = this.impact;
+    if (!impact) return { impact: null };
+    const blocker = impact.blocker < 0 ? impact.barrier : this.crates[impact.blocker].shell;
+    return { impact: { direction: impact.direction.key, age: impact.age, obstacle: impact.obstacle,
+      kind: impact.obstacle < 0 ? 'edge' : impact.blocker < 0 ? 'wall' : 'crate',
+      pushed: impact.pushed < 0 ? null : this.cells[impact.pushed],
+      obstacleScale: blocker?.scale.toArray(), courierScale: this.body.scale.toArray(),
+      pushedScale: impact.pushed < 0 ? null : this.crates[impact.pushed].shell.scale.toArray() } };
+  }
+
+  bump(input: unknown, model: CargoRun) {
+    const direction = DIRECTIONS.find(candidate => candidate.key === input);
+    if (!direction || model.mode !== 'playing' || this.stage.reducedMotion) return;
+    const step = probeCargoStep(model.board, model.state, direction.key);
+    if (!step.blocked || this.impact?.direction === direction) return;
+    this.clearImpact();
+    const blocker = model.state.crates.indexOf(step.destination);
+    const from = step.crate < 0 ? model.state.player : step.target;
+    const boundary = step.destination < 0 ? from : step.destination;
+    this.impact = { direction, age: 0, obstacle: step.destination, pushed: step.crate, blocker, barrier: this.barriers.get(boundary) };
+    this.elapsed = this.lifetime;
+    this.courier.rotation.y = Math.atan2(direction.x, direction.y);
   }
 }
