@@ -192,7 +192,7 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
   stage.content.add(bird);
   bird.add(body);
   body.add(sculpture);
-  sculpture.scale.setScalar(jelly ? .46 : .37);
+  sculpture.scale.setScalar(jelly ? .48 : .47);
   if (jelly) {
     drop(sculpture, 0xf42d82, -.05, 0, 0, .61, .51, .54);
     drop(sculpture, 0xffae43, .59, -.04, .17, .23, .115, .18);
@@ -255,10 +255,13 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
         rim: block(width, .036, .025, INK.paper, group)
       };
     });
-    const marks = Array.from({ length: 3 }, (_, index) => jelly
-      ? drop(group, 0xffbd40, 0, 0, 0, .062, .062, .044)
-      : block(.14, .024, .018, INK.yellow, group, -.24 + index * .24));
-    return { group, halves, marks };
+    const target = new Group();
+    const rim = new Mesh(new TorusGeometry(.46, .032, 8, 36), stage.material(0xffbb24, 0x996400, 'metal'));
+    const core = stage.shape('sphere', .088, 0xffbf23);
+    core.castShadow = false;
+    target.add(rim, core);
+    group.add(target);
+    return { group, halves, target };
   });
   const popup = stage.label('', 1.9, '#f4dfad', .42);
   popup.visible = false;
@@ -349,7 +352,7 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
         wing.rotation.x = side * (model.mode === 'over' ? .55 : -.34 + (stage.reducedMotion ? 0 : (jelly ? 1.41 : 1.14) * Math.sin(flap * Math.PI)));
       });
       trail.forEach(mark => { mark.visible = model.mode === 'playing' && !stage.reducedMotion && flap < .6; });
-      pipes.forEach(({ group, halves, marks }, index) => {
+      pipes.forEach(({ group, halves, target }, index) => {
         const pipe = model.pipes[index];
         group.visible = !!pipe;
         if (!pipe)
@@ -358,10 +361,10 @@ export function createFlappyView(stage: Stage, model: FlappyModel) {
         const hit = contact && 'pipe' in contact && contact.pipe === pipe ? contact.kind : null;
         setHalf(halves[0], x, 0, pipe.gapY, true, hit === 'upper-pipe' ? pulse : 0);
         setHalf(halves[1], x, bottom, FLIGHT.ground, false, hit === 'lower-pipe' ? pulse : 0);
-        marks.forEach((mark, position) => {
-          mark.visible = !pipe.scored;
-          mark.position.set(x - .24 + position * .24, worldY(pipe.gapY + pipe.gap / 2), .42);
-        });
+        // The bonus is evaluated as the bird clears the back of the gate.
+        target.visible = !pipe.scored;
+        target.position.set(worldX(pipe.x + FLIGHT.pipeWidth + 4 + FLIGHT.radius), worldY(pipe.gapY + pipe.gap / 2), .32);
+        target.scale.x = .58;
       });
       if (serial !== model.serial) {
         serial = model.serial;

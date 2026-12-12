@@ -67,6 +67,33 @@ try {
     await h.advance(400);
     assert.equal((await h.state()).moves, 1);
   });
+  await check('flappy', async h => {
+    await h.open('flappy');
+    await h.tapScene();
+    const course = s => s.pipes.map(p => ({ ...p, x: Math.round((p.x + s.distance) * 1000) / 1000 }));
+    const first = course(await h.state());
+    await h.advance(3500);
+    assert.equal((await h.state()).mode, 'over');
+    await h.page.reload();
+    await h.page.waitForFunction(() => window.render_game_to_text);
+    await h.button('Same route').click();
+    assert.deepEqual(course(await h.state()), first, 'Every gate retains its exact position along the route');
+    await h.advance(1800);
+    assert.equal((await h.state()).mode, 'over');
+    await h.button('Try again').click();
+    assert.notEqual((await h.state()).pipes[0].gapY, first[0].gapY);
+    await h.advance(730);
+    await h.tapScene();
+    await h.advance(580);
+    await h.open('flappy', { 'aeroplay:flappy:run': {
+      version: 1, mode: 'paused', distance: 375, time: 3.4, score: 0, passed: 0,
+      perfect: false, y: 220, velocity: 0, pipes: [{ x: 13, gapY: 120, gap: 200, scored: false }]
+    } });
+    await h.button('Resume').click();
+    await h.advance(50);
+    assert.equal((await h.state()).streak, 1);
+    assert.match(await h.page.locator('.hud-goal').textContent(), /Done|1\/3/);
+  });
 } finally {
   await browser.close();
 }

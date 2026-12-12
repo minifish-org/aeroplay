@@ -33,8 +33,11 @@ export default function mount(context: GameContext) {
     inspect: () => ({ visual: view.inspect() }),
     render: dt => { view.draw(dt); if (serial !== model.serial) {
       serial = model.serial;
-      if (model.event === 'score')
+      if (model.event === 'score') {
+        hud.credit('gates');
+        if (model.perfect) hud.credit('center');
         audio.play('collect');
+      }
       else if (model.event === 'hit')
         audio.play('hit');
       else if (model.event === 'flap')

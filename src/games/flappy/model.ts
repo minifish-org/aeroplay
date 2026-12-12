@@ -30,8 +30,20 @@ type SavedFlight = FlightMotion & {
   distance: number;
   time: number;
   perfect: boolean;
+  seed?: number;
+  spawned?: number;
+  streak?: number;
+  longest?: number;
 };
-export const flightSpeed = (passed: number) => Math.min(170, 110 + passed * 2);
+// Keep the initial ramp and let later gates tighten gradually without a speed ceiling.
+export const flightSpeed = (passed: number) => passed <= 30 ? 110 + passed * 2 : 170 + 5 * Math.log1p((passed - 30) / 2.5);
+
+function gateRandom(seed: number, index: number) {
+  let bits = seed + Math.imul(index + 1, 0x9e3779b9);
+  bits = Math.imul(bits ^ (bits >>> 16), 0x21f0aaad);
+  bits = Math.imul(bits ^ (bits >>> 15), 0x735a2d97);
+  return ((bits ^ (bits >>> 15)) >>> 0) / 4294967296;
+}
 function flightContact(y: number, pipes: FlightPipe[], margin = 0): FlightContact | null {
   const radius = FLIGHT.radius + margin;
   if (y - radius < 0) return { kind: 'ceiling' };
@@ -130,17 +142,23 @@ export function createFlappyModel(best = 0, random = Math.random) {
     mode: 'ready' as 'ready' | 'playing' | 'paused' | 'over',
     y: FLIGHT.height / 2, velocity: 0, pipes: [] as FlightPipe[], passed: 0,
     score: 0, best: Math.max(0, best), distance: 0, time: 0, epoch: 0,
+    seed: null as number | null, spawned: 0, streak: 0, longest: 0,
     perfect: false, flash: 0, serial: 0, event: '' as '' | 'flap' | 'score' | 'hit',
     contact: null as FlightContact | null,
     setVisibleWidth(width: number) { if (Number.isFinite(width))
       visibleWidth = Math.max(FLIGHT.width, Math.min(1800, width)); },
-    spawn(x = FLIGHT.width + 28, passed?: number) {
-      const gap = Math.max(142, 200 - (passed ?? model.passed) * 3);
+    spawn(x = FLIGHT.width + 28) {
+      // The gate number determines the gap even if a wider screen sees it earlier.
+      const gap = Math.max(142, 200 - Math.max(0, model.spawned - 1) * 3);
+      const roll = model.seed === null ? random() : gateRandom(model.seed, model.spawned);
+      model.spawned++;
       const previous = model.pipes.at(-1)?.gapY ?? (FLIGHT.height - gap) / 2;
-      const gapY = Math.max(48, Math.min(FLIGHT.height - 32 - gap - 48, previous + (random() - 0.5) * 130));
+      const gapY = Math.max(48, Math.min(FLIGHT.height - 32 - gap - 48, previous + (roll - 0.5) * 130));
       model.pipes.push({ x, gapY, gap, scored: false });
     },
-    reset() {
+    reset(seed = Math.floor(random() * 4294967296)) {
+      model.seed = seed;
+      model.spawned = model.streak = model.longest = 0;
       model.epoch++;
       model.time = 0;
       model.mode = 'ready';
@@ -156,7 +174,11 @@ export function createFlappyModel(best = 0, random = Math.random) {
       model.event = '';
       model.serial++;
     },
-    act(input: unknown) {
+    act(input: unknown): boolean {
+      if (input === 'replay' && model.mode === 'over' && model.seed !== null) {
+        model.reset(model.seed);
+        return model.act('flap');
+      }
       if (input === 'retry' || input === 'restart') {
         model.reset();
         return true;
@@ -199,18 +221,17 @@ export function createFlappyModel(best = 0, random = Math.random) {
         }
         for (const perfect of result.gates) {
           model.perfect = perfect;
+          model.streak = perfect ? model.streak + 1 : 0;
+          model.longest = Math.max(model.longest, model.streak);
           model.score += perfect ? 2 : 1;
           model.flash = 0.4;
           model.best = Math.max(model.best, model.score);
           model.event = 'score';
           model.serial++;
         }
-        if (!model.pipes.length || model.pipes.at(-1)!.x < FLIGHT.width - 190)
-          model.spawn();
-        while (model.pipes.at(-1)!.x < visibleWidth - 190) {
-          const upcoming = model.pipes.filter(pipe => !pipe.scored).length;
-          model.spawn(model.pipes.at(-1)!.x + 218, model.passed + Math.max(0, upcoming - 1));
-        }
+        if (!model.pipes.length) model.spawn();
+        while (model.pipes.at(-1)!.x < visibleWidth - 190)
+          model.spawn(model.pipes.at(-1)!.x + 218);
       }
     },
     pause() { if (model.mode === 'playing') {
@@ -222,7 +243,8 @@ export function createFlappyModel(best = 0, random = Math.random) {
     savedRun(): SavedFlight | null {
       if (model.mode === 'ready')
         return null;
-      return { version: 1, mode: model.mode, y: model.y, velocity: model.velocity, pipes: model.pipes.map(pipe => ({ ...pipe })), passed: model.passed, score: model.score, distance: model.distance, time: model.time, perfect: model.perfect };
+      return { version: 1, mode: model.mode, y: model.y, velocity: model.velocity, pipes: model.pipes.map(pipe => ({ ...pipe })), passed: model.passed, score: model.score, distance: model.distance, time: model.time, perfect: model.perfect,
+        seed: model.seed ?? undefined, spawned: model.spawned, streak: model.streak, longest: model.longest };
     },
     restore(raw: unknown) {
       if (!raw || typeof raw !== 'object')
@@ -238,6 +260,11 @@ export function createFlappyModel(best = 0, random = Math.random) {
         !run.pipes.every(pipe => pipe && typeof pipe === 'object' && finite(pipe.x, -80, 2300) && finite(pipe.gap, 142, 200) && finite(pipe.gapY, 0, FLIGHT.ground - pipe.gap) && typeof pipe.scored === 'boolean'))
         return false;
       Object.assign(model, { y: run.y, velocity: run.velocity, pipes: run.pipes.map(pipe => ({ ...pipe })), passed: run.passed, score: run.score, distance: run.distance, time: run.time, perfect: run.perfect, mode: run.mode === 'over' ? 'over' : 'paused', event: '', contact: null, flash: 0 });
+      const counter = (n: unknown, max: number): n is number => typeof n === 'number' && finite(n, 0, max) && Number.isInteger(n);
+      model.seed = counter(run.seed, 0xffffffff) ? run.seed : null;
+      model.spawned = counter(run.spawned, run.passed + 12) ? run.spawned : run.passed + run.pipes.filter(p => !p.scored).length;
+      model.streak = counter(run.streak, run.passed) ? run.streak : Number(run.perfect);
+      model.longest = counter(run.longest, run.passed) ? Math.max(model.streak, run.longest) : model.streak;
       model.best = Math.max(model.best, model.score);
       model.epoch++;
       model.serial++;
@@ -247,6 +274,7 @@ export function createFlappyModel(best = 0, random = Math.random) {
     snapshot() {
       return { game: 'flappy', mode: model.mode, bird: { x: FLIGHT.birdX, y: model.y, radius: FLIGHT.radius, velocity: model.velocity },
         pipes: model.pipes.map(pipe => ({ ...pipe })), distance: model.distance, score: model.score,
+        streak: model.streak, longest: model.longest, canReplay: model.seed !== null && model.mode === 'over',
         passed: model.passed, best: model.best, time: model.time, epoch: model.epoch };
     },
     planning() {
