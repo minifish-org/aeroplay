@@ -3,7 +3,7 @@ import { load, save } from './storage';
 
 type Game = GameEntry['id'];
 const goals = {
-  '2048': [['pairs', 'Merge 10 pairs', 10], ['double', 'Merge 2 pairs at once', 1]],
+  '2048': [['pairs', 'Merge 10 pairs', 10], ['double', '2 merges in 1 turn', 1]],
   lightsout: [['solve', 'Solve one puzzle', 1], ['lamps', 'Turn off 12 lamps', 12]],
   flappy: [['gates', 'Pass 3 gates', 3], ['center', 'Hit a gold center', 1]],
   sudoku: [['digits', 'Place 6 digits', 6], ['row', 'Finish a row', 1]],

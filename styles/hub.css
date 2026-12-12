@@ -272,6 +272,11 @@
     .card-caption strong { font-size:15px; }
     .offline-state { font-size:11px; }
     .daily { container-type:inline-size; }
+    @container (max-width:430px) {
+      .daily .week { gap:2px; }
+      .daily .week span { width:15px; font-size:9px; }
+      .daily .daily-copy { font-size:11px; padding-left:6px; }
+    }
     @container (max-width:370px) { .daily .week { display:none; } }
   }
 }

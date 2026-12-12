@@ -1,4 +1,4 @@
-import { CanvasTexture, Color, Group, MeshBasicMaterial, SRGBColorSpace, type Mesh } from 'three';
+import { CanvasTexture, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
 import { gelRebound, gelSpring } from '../../core/gel';
 import type { Stage } from '../../core/stage';
 import { INK, printBackdrop } from '../../core/print';
@@ -33,9 +33,17 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
   const paperColor = new Color(stage.color(INK.paper));
   const tint = (ink: number, amount: number) => paperColor.clone().lerp(new Color(stage.color(ink)), amount).getHex();
   const semantic = jelly
-    ? { peer: 0xc7dffd, same: 0xb6affe, selected: 0xff93cd, error: 0xf17da1 }
-    : { peer: tint(INK.black, .055), same: tint(INK.blue, .14), selected: tint(INK.yellow, .08), error: tint(INK.red, .17) };
+    ? { peer: 0x78c0f7, same: 0x8a71db, selected: 0xff93cd, error: 0xf17da1 }
+    : { peer: 0xbaccda, same: 0x7aabc8, selected: tint(INK.yellow, .84), error: tint(INK.red, .42) };
 
+  // Every square uses the same quad. Only nonempty marks need a texture.
+  const face = new PlaneGeometry(.94, .94);
+  const numerals = new Map<number, CanvasTexture>();
+  function label() {
+    const mesh = new Mesh(face, new MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    if (jelly) mesh.renderOrder = 2;
+    return mesh;
+  }
   function stamp(mesh: Mesh, canvas: HTMLCanvasElement) {
     const material = mesh.material as MeshBasicMaterial;
     material.map?.dispose();
@@ -43,19 +51,35 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
     material.map.colorSpace = SRGBColorSpace;
     material.needsUpdate = true;
   }
+  function releaseNotes(mesh: Mesh) {
+    const material = mesh.material as MeshBasicMaterial;
+    if (!material.map) return;
+    material.map.dispose();
+    material.map = null;
+    mesh.userData.printKey = '';
+  }
   function digit(mesh: Mesh, value: number, color: number) {
     const key = value + ':' + color;
     if (mesh.userData.printKey === key) return;
     mesh.userData.printKey = key;
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 512;
-    const ink = canvas.getContext('2d')!;
-    ink.fillStyle = stage.ink(css(color));
-    ink.textAlign = 'center';
-    ink.textBaseline = 'middle';
-    ink.font = '600 370px Georgia, ui-serif, serif';
-    ink.fillText(String(value), 256, 275);
-    stamp(mesh, canvas);
+    let texture = numerals.get(value);
+    if (!texture) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 256;
+      const ink = canvas.getContext('2d')!;
+      ink.fillStyle = '#fff';
+      ink.textAlign = 'center';
+      ink.textBaseline = 'middle';
+      ink.font = '600 185px Georgia, ui-serif, serif';
+      ink.fillText(String(value), 128, 137.5);
+      texture = new CanvasTexture(canvas);
+      texture.colorSpace = SRGBColorSpace;
+      numerals.set(value, texture);
+    }
+    const material = mesh.material as MeshBasicMaterial;
+    if (!material.map) material.needsUpdate = true;
+    material.map = texture;
+    material.color.set(stage.ink(css(color)));
   }
   function pencilMarks(mesh: Mesh, notes: string) {
     if (mesh.userData.printKey === notes) return;
@@ -99,7 +123,7 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
     }
     tile.position.set(x, y, tileHeight);
     tile.material = jelly ? stage.gelMaterial(baseColor.getHex(), 0, 'paper').clone() : stage.material(INK.paper, 0, 'paper').clone();
-    const text = stage.label('', .94, css(INK.black), .94);
+    const text = label();
     tile.add(text);
     text.position.set(0, .015, digitHeight);
     const error = stage.box(.36, .035, .012, INK.red, .002);
@@ -120,8 +144,8 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
       const horizontal = stage.tile(0, position, 9.04, thickness, color, .006);
       horizontal.position.z = .080;
   }
-  const selector = stage.box(.94, .94, .018, tint(INK.yellow, .19), .004);
-  selector.material = stage.material(tint(INK.yellow, .19), 0, 'paper');
+  const selector = stage.box(.94, .94, .018, semantic.selected, .004);
+  selector.material = stage.material(semantic.selected, 0, 'paper');
   selector.visible = false;
   stage.content.add(selector);
   const focus = new Group();
@@ -228,12 +252,12 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
           }
           if (notes) {
             if (!cell.pencil) {
-              cell.pencil = stage.label('', .94, css(INK.blue), .94);
+              cell.pencil = label();
               tile.add(cell.pencil);
               cell.pencil.position.set(0, 0, digitHeight);
             }
             pencilMarks(cell.pencil, notes);
-          }
+          } else if (cell.pencil) releaseNotes(cell.pencil);
           cell.noteAge = instant || !added ? 1 : 0;
           cell.notes = notes;
         }
@@ -246,13 +270,14 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
         if (instant || cell.value || cell.eraseNoteAge >= eraseDuration) cell.removedNotes = '';
         if (cell.removedNotes) {
           if (!cell.erasedPencil) {
-            cell.erasedPencil = stage.label('', .94, css(INK.blue), .94);
+            cell.erasedPencil = label();
             tile.add(cell.erasedPencil);
           }
           pencilMarks(cell.erasedPencil, cell.removedNotes);
           eraseGlyph(cell.erasedPencil, cell.eraseNoteAge, 0);
         } else if (cell.erasedPencil) {
           cell.erasedPencil.visible = false;
+          releaseNotes(cell.erasedPencil);
         }
       });
       completion.visible = model.mode === 'won';
@@ -265,8 +290,9 @@ export function createSudokuView(stage: Stage, model: SudokuModel) {
       epoch = model.epoch;
       puzzle = model.number;
     },
+    dispose: () => numerals.forEach(texture => texture.dispose()),
     active: () => selectAge < selectDuration || cells.some(cell => cell.colorAge < .12 || cell.printAge < printDuration || cell.noteAge < .12 || cell.erasing || cell.removedNotes),
-    inspect: () => ({ selectAge, printing: cells.filter(cell => cell.printAge < printDuration).length,
+    inspect: () => ({ digitTextures: numerals.size, selectAge, printing: cells.filter(cell => cell.printAge < printDuration).length,
       erasing: cells.filter(cell => cell.erasing || cell.removedNotes).length })
   };
 }

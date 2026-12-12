@@ -98,7 +98,7 @@ export function mountHub(root: HTMLElement) {
     const summary = root.querySelector<HTMLElement>('.daily')!;
     summary.dataset.done = String(completed);
     summary.querySelector('.daily-count')!.textContent = completed ? total + ' goals' : total + ' / ' + dailyTarget;
-    summary.querySelector('.daily-copy')!.textContent = total === games.length ? 'All eight complete!' : completed ? 'Day complete!' : 'Finish any 3 goals';
+    summary.querySelector('.daily-copy')!.textContent = total === games.length ? 'All 8 complete!' : completed ? 'Day complete!' : 'Finish any 3 goals';
     const strip = summary.querySelector('.week')!;
     strip.setAttribute('aria-label', week.filter(n => n >= dailyTarget).length + ' of the last 7 days complete');
     strip.replaceChildren(...week.map((earned, i) => {

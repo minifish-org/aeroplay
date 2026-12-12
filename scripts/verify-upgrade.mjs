@@ -129,7 +129,13 @@ try {
     assert.deepEqual((await h.state()).notes, start.notes);
     await h.page.keyboard.press('c');
     await h.advance(450);
-    assert.deepEqual((await h.state()).notes, filled.notes);
+    const restored = await h.state();
+    assert.deepEqual(restored.notes, filled.notes);
+    assert.equal(restored.visual.digitTextures, 9, 'All 81 squares share the same nine digits');
+    assert(restored.renderer.textures < 80, 'Pencil changes release superseded textures, observed ' + restored.renderer.textures);
+    assert.equal(restored.renderer.textures, filled.renderer.textures, 'Undo and refill restores the original texture count');
+    await h.pick({ type: 'select', index: start.board.findIndex(n => n > 0) });
+    await h.advance(350);
   });
   await check('match3', async h => {
     await h.open('match3');

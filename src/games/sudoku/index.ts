@@ -95,5 +95,5 @@ export default function mount(context: GameContext) {
     board = nextBoard; notes = nextNotes; mistakes = model.mistakes;
     mode = model.mode; number = model.number; selected = model.selected;
   }, active: view.active, inspect: () => ({ visual: view.inspect() }), refresh: () => { updateHUD(); selection(); persist(); autoAdvance(); }, persist, keys });
-  return () => { window.clearTimeout(autoNext); dispose(); stage.renderer.domElement.removeAttribute('aria-describedby'); };
+  return () => { window.clearTimeout(autoNext); dispose(); view.dispose(); stage.renderer.domElement.removeAttribute('aria-describedby'); };
 }
