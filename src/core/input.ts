@@ -72,3 +72,26 @@ export function joystick(host: HTMLElement, update: (x: number, y: number) => vo
   host.addEventListener('pointercancel', reset);
   return { reset, dispose() { reset(); host.removeEventListener('pointerdown', down); host.removeEventListener('pointermove', move); host.removeEventListener('pointerup', reset); host.removeEventListener('pointercancel', reset); } };
 }
+
+/** A keyboard focus position on a Three board, independent of the selected piece. */
+export function boardCursor(size: () => number, changed: () => void) {
+  let cell = -1;
+  function set(next: number) {
+    if (next === cell) return;
+    cell = next;
+    changed();
+  }
+  function key(key: string, repeat: boolean) {
+    const side = size();
+    if (key === ' ' || key === 'Enter') return !repeat && cell >= 0 ? cell : undefined;
+    if (key === 'Escape') set(-1);
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) return;
+    if (cell < 0) set(0);
+    else if (key === 'ArrowLeft' && cell % side) set(cell - 1);
+    else if (key === 'ArrowRight' && cell % side < side - 1) set(cell + 1);
+    else if (key === 'ArrowUp' && cell >= side) set(cell - side);
+    else if (key === 'ArrowDown' && cell < side * (side - 1)) set(cell + side);
+    return undefined;
+  }
+  return { key, set, get cell() { return cell; } };
+}

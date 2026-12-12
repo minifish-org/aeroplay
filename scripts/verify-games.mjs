@@ -54,7 +54,7 @@ for (const number of [1, 2, 3, 4, 6, 10, 16, 24]) {
 assert(previousGivens <= 33, 'Later puzzles drop to a sharp given count');
 // Lights Out grows its board and its minimum tap count instead of capping both.
 let previousBoard = 0, previousTaps = 0;
-for (const level of [1, 4, 5, 8, 9, 14, 15, 24, 42]) {
+for (const level of [1, 4, 5, 8, 9, 14, 15, 24, 42, 43, 64, 100, 200, 512]) {
   const puzzle = m.glightsout.lightsPuzzle(level), size = m.glightsout.lightsBoardSize(level), target = m.glightsout.lightsParTarget(level);
   assert.equal(puzzle.size, size, `Puzzle ${level}: the board grows with the puzzle number`);
   assert.equal(puzzle.board.length, size * size);
@@ -63,6 +63,7 @@ for (const level of [1, 4, 5, 8, 9, 14, 15, 24, 42]) {
   assert.equal(solution.length, puzzle.par, `Puzzle ${level}: par is the minimum tap count`);
   assert(puzzle.par >= target || size === 5, `Puzzle ${level}: a unique solution always meets the par target`);
   assert(puzzle.par >= previousTaps && size >= previousBoard, `Puzzle ${level}: difficulty never eases off`);
+  if (level > 42) assert(puzzle.par > previousTaps && size > 8, 'Late puzzles keep growing past 64 taps');
   previousBoard = size;
   previousTaps = puzzle.par;
   const board = [...puzzle.board];

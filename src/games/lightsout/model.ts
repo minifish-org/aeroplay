@@ -1,18 +1,16 @@
 export const BOARD_MIN = 5;
-export const BOARD_MAX = 8;
-/** The board grows while a square still stays readable on a phone. */
+/** Keep the first boards familiar and leave room for varied solutions at every par. */
 export function lightsBoardSize(level: number) {
-  if (level <= 4)
-    return 5;
-  if (level <= 8)
-    return 6;
-  if (level <= 14)
-    return 7;
-  return BOARD_MAX;
+  if (level <= 4) return 5;
+  if (level <= 8) return 6;
+  if (level <= 14) return 7;
+  let size = Math.max(8, Math.ceil(Math.sqrt(lightsParTarget(level) / .7)));
+  // Singular sizes have quiet patterns that can shorten a generated solution.
+  while (lightBasis(size).quiet.length) size++;
+  return size;
 }
-/** Minimum taps rise with the puzzle number, so difficulty never plateaus early. */
 export function lightsParTarget(level: number) {
-  return Math.min(lightsBoardSize(level) ** 2, 3 + Math.floor((level - 1) * 1.5));
+  return 3 + Math.floor((level - 1) * 1.5);
 }
 export function applyToggle(board: number[], x: number, y: number, size: number) {
   for (const [dx, dy] of [
@@ -30,50 +28,55 @@ export function applyToggle(board: number[], x: number, y: number, size: number)
 export function isSolved(board: number[]) {
   return board.every((v) => v === 0);
 }
-/**
- * Row-reduce over GF(2), then enumerate free variables for a minimum-tap hint.
- * Every shipped size has a nullity of at most two, so this stays a handful of passes.
- */
-export function solveLights(board: number[], size: number): number[] {
-  const cells = size * size;
-  if (board.length !== cells)
-    return [];
-  const matrix = Array.from({ length: cells }, (_, row) => {
-    const taps = Array(cells).fill(0);
-    applyToggle(taps, row % size, Math.floor(row / size), size);
-    return [...taps, board[row]];
-  });
-  const pivots: number[] = [];
-  for (let col = 0, row = 0; col < cells && row < cells; col++) {
-    const pivot = matrix.findIndex((r, i) => i >= row && r[col] === 1);
-    if (pivot < 0)
-      continue;
-    [matrix[row], matrix[pivot]] = [matrix[pivot], matrix[row]];
-    for (let i = 0; i < cells; i++)
-      if (i !== row && matrix[i][col])
-        for (let j = col; j <= cells; j++)
-          matrix[i][j] ^= matrix[row][j];
-    pivots.push(col);
-    row++;
+// A first row of taps forces every row below it. The residual is the final
+// row of lamps left on. Only this width-sized system needs elimination.
+function chase(size: number, first: bigint, rows: bigint[], taps?: number[]) {
+  const mask = (1n << BigInt(size)) - 1n;
+  let above = 0n, here = first;
+  for (let row = 0; row < size; row++) {
+    if (taps) for (let x = 0; x < size; x++)
+      if (here & (1n << BigInt(x))) taps.push(row * size + x);
+    const next = (rows[row] ?? 0n) ^ above ^ here ^ (here >> 1n) ^ ((here << 1n) & mask);
+    above = here;
+    here = next;
   }
-  const free = Array.from({ length: cells }, (_, i) => i).filter((i) => !pivots.includes(i));
-  if (free.length > 12)
-    return [];
-  let best: number[] | null = null;
-  for (let mask = 0; mask < 2 ** free.length; mask++) {
-    const solution = Array(cells).fill(0);
-    free.forEach((col, i) => {
-      solution[col] = (mask >> i) & 1;
-    });
-    pivots.forEach((col, row) => {
-      solution[col] = matrix[row][cells];
-      free.forEach((f) => {
-        solution[col] ^= matrix[row][f] & solution[f];
-      });
-    });
-    const pressed = solution.flatMap((v, i) => (v ? [i] : []));
-    if (!best || pressed.length < best.length)
-      best = pressed;
+  return here;
+}
+
+function lightBasis(size: number) {
+  const pivots = new Map<bigint, { residual: bigint; first: bigint }>();
+  const quiet: bigint[] = [];
+  function reduce(residual: bigint, first: bigint) {
+    for (const [bit, pivot] of pivots) if (residual & bit) {
+      residual ^= pivot.residual;
+      first ^= pivot.first;
+    }
+    return { residual, first };
+  }
+  for (let x = 0; x < size; x++) {
+    const bit = 1n << BigInt(x);
+    const pivot = reduce(chase(size, bit, []), bit);
+    if (!pivot.residual) quiet.push(pivot.first);
+    else pivots.set(pivot.residual & -pivot.residual, pivot);
+  }
+  return { quiet, reduce };
+}
+
+export function solveLights(board: number[], size: number): number[] {
+  if (board.length !== size * size || !Number.isInteger(size) || size < 1) return [];
+  const rows = Array<bigint>(size).fill(0n);
+  board.forEach((lamp, i) => { if (lamp) rows[Math.floor(i / size)] |= 1n << BigInt(i % size); });
+  const { quiet, reduce } = lightBasis(size);
+  const { first, residual } = reduce(chase(size, 0n, rows), 0n);
+  if (residual || quiet.length > 12) return [];
+  // Generated boards have a unique solution except the original 5x5.
+  let best: number[] | undefined;
+  for (let mask = 0; mask < 2 ** quiet.length; mask++) {
+    let choice = first;
+    quiet.forEach((pattern, i) => { if (mask & (1 << i)) choice ^= pattern; });
+    const taps: number[] = [];
+    chase(size, choice, rows, taps);
+    if (!best || taps.length < best.length) best = taps;
   }
   return best ?? [];
 }
@@ -93,7 +96,9 @@ export function lightsPuzzle(level: number, random: () => number = Math.random):
     const board = Array<number>(cells).fill(0);
     const pool = Array.from({ length: cells }, (_, index) => index);
     for (let tap = 0; tap < target; tap++) {
-      const cell = pool.splice(Math.floor(random() * pool.length), 1)[0];
+      const index = Math.floor(random() * pool.length), cell = pool[index];
+      pool[index] = pool[pool.length - 1];
+      pool.pop();
       applyToggle(board, cell % size, Math.floor(cell / size), size);
     }
     const par = solveLights(board, size).length;
@@ -119,7 +124,7 @@ export function validLightsSave(value: unknown): value is LightsSave {
   const save = value as LightsSave;
   const cells = Array.isArray(save.board) ? save.board.length : 0;
   const size = Number.isInteger(save.size) ? save.size! : Math.round(Math.sqrt(cells));
-  return size >= BOARD_MIN && size <= BOARD_MAX && size * size === cells &&
+  return size >= BOARD_MIN && size * size === cells && (size <= 8 || !lightBasis(size).quiet.length) &&
     isBinaryBoard(save.board, cells) && isBinaryBoard(save.initial, cells) &&
     Number.isInteger(save.moves) && save.moves >= 0 &&
     Number.isInteger(save.level) && save.level >= 1 && Number.isInteger(save.hintsUsed) && save.hintsUsed >= 0;
@@ -186,7 +191,7 @@ export function createLightsOutModel(saved: unknown = null, random = Math.random
       if (input === 'hint')
         return model.hint();
       if (input === 'retry' || input === 'restart') {
-        model.reset();
+        model.reset(false);
         return true;
       }
       if (input === 'next')

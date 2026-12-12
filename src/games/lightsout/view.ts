@@ -8,9 +8,9 @@ import type { LightsModel } from './model';
 const SPAN = 5.6;
 const UNIT = SPAN / 5;
 const ease = (value: number) => { const t = Math.max(0, Math.min(1, value)); return t * t * (3 - 2 * t); };
-type Lamp = { cap: Mesh; material: MeshStandardMaterial; hint: Group; scale: number; level: number; from: number; to: number; age: number; fromZ: number };
+type Lamp = { cap: Mesh; rim: Mesh; material: MeshStandardMaterial; hint: Group; scale: number; level: number; from: number; to: number; age: number; fromZ: number };
 
-export function createView(stage: Stage, model: LightsModel) {
+export function createView(stage: Stage, model: LightsModel, cursor: () => number) {
   const jelly = stage.theme === 'jelly';
   const restHeight = jelly ? .28 : .14;
   const duration = jelly ? .36 : .30;
@@ -85,7 +85,7 @@ export function createView(stage: Stage, model: LightsModel) {
       hint.scale.setScalar(scale);
       hint.visible = false;
       board.add(socket, cap, rim, hint);
-      return { cap, material, hint, scale, level: model.board[cell], from: model.board[cell], to: model.board[cell], age: 1, fromZ: restHeight };
+      return { cap, rim, material, hint, scale, level: model.board[cell], from: model.board[cell], to: model.board[cell], age: 1, fromZ: restHeight };
     });
     stage.gridBounds(size, size, SPAN, SPAN);
     signature = '';
@@ -106,7 +106,8 @@ export function createView(stage: Stage, model: LightsModel) {
   const draw = (dt: number) => {
     if (size !== model.size)
       build(model.size);
-    const next = model.board.join('') + ':' + model.hinted + ':' + model.epoch + ':' + model.mode;
+    const focus = model.mode === 'playing' ? cursor() : -1;
+    const next = model.board.join('') + ':' + focus + ':' + model.hinted + ':' + model.epoch + ':' + model.mode;
     if (signature !== next) {
       signature = next;
       lamps.forEach((lamp, cell) => {
@@ -116,7 +117,13 @@ export function createView(stage: Stage, model: LightsModel) {
           lamp.fromZ = lamp.cap.position.z;
           lamp.age = initialized && !stage.reducedMotion ? 0 : 1;
         }
-        const hinted = model.hinted === cell;
+        const distance = Math.abs(cell % size - focus % size) + Math.abs(Math.floor(cell / size) - Math.floor(focus / size));
+        const preview = focus >= 0 && distance <= 1;
+        const rim = jelly ? 0xffe7f7 : INK.yellow;
+        lamp.rim.material = preview ? stage.material(model.board[cell] ? 0xe44536 : 0x10cfab, 0x335455)
+          : stage.material(rim, 0, 'metal');
+        lamp.rim.scale.setScalar((preview ? 1.08 : 1) * lamp.scale);
+        const hinted = model.hinted === cell || focus === cell;
         if (hinted && !lamp.hint.visible) {
           lamp.hint.scale.setScalar(.90 * lamp.scale);
           stage.tween(lamp.hint, { scale: lamp.scale }, 'settle', .12);
@@ -151,6 +158,6 @@ export function createView(stage: Stage, model: LightsModel) {
   };
   return Object.assign(draw, {
     active: () => lamps.some(lamp => lamp.age < duration),
-    inspect: () => ({ active: lamps.some(lamp => lamp.age < duration), size, levels: lamps.map(lamp => lamp.level), heights: lamps.map(lamp => lamp.cap.position.z) })
+    inspect: () => ({ active: lamps.some(lamp => lamp.age < duration), size, cursor: cursor(), levels: lamps.map(lamp => lamp.level), heights: lamps.map(lamp => lamp.cap.position.z) })
   });
 }

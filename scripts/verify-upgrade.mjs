@@ -44,6 +44,29 @@ try {
     await h.advance(500);
     assert.equal((await h.state()).redoCount, 0);
   });
+  await check('lightsout', async h => {
+    await h.open('lightsout');
+    const original = await h.state();
+    await h.page.keyboard.press('ArrowRight');
+    await h.page.keyboard.press('ArrowRight');
+    assert.equal((await h.state()).visual.cursor, 1);
+    assert.deepEqual((await h.state()).board, original.board);
+    await h.page.keyboard.press('Enter');
+    assert.equal((await h.state()).moves, 1);
+    await h.page.keyboard.press('z');
+    assert.deepEqual((await h.state()).board, original.board);
+    for (const tap of m.glightsout.solveLights(original.board, original.size)) await h.pick(tap);
+    assert.equal((await h.state()).mode, 'won');
+    await h.button('Retry').click();
+    assert.deepEqual((await h.state()).board, original.board);
+    const big = m.glightsout.lightsPuzzle(50);
+    await h.open('lightsout', { 'aeroplay:lightsout:state-v2': { ...big, level: 50, initial: big.board, moves: 0, hintsUsed: 0 } });
+    assert((await h.state()).size > 8);
+    await h.button('Hint').click();
+    await h.pick((await h.state()).hinted);
+    await h.advance(400);
+    assert.equal((await h.state()).moves, 1);
+  });
 } finally {
   await browser.close();
 }
