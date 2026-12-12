@@ -14,8 +14,13 @@ export default function mount(context: GameContext) {
     render(dt);
     if (model.mode === 'over' && mode !== 'over') audio.play('lose');
     else if (model.moves > moves) audio.play(model.score > score ? 'collect' : 'move');
+    if (model.moves > moves && model.changes.length) {
+      const pairs = model.changes.filter(change => change.merged).length;
+      if (pairs) hud.credit('pairs', pairs);
+      if (pairs >= 2) hud.credit('double');
+    }
     else if (model.moves < moves) audio.play('select');
     moves = model.moves; score = model.score; mode = model.mode;
   }, refresh, rejected: render.bump, active: () => render.active() || refresh.active(), inspect: () => ({ visual: render.inspect() }), persist: () => { store.save('state', model.saved()); store.save('best', model.best); }, swipe: true,
-    keys: key => ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', z: 'undo', Z: 'undo' } as Record<string, string>)[key] });
+    keys: key => ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', z: 'undo', Z: 'undo', y: 'redo', Y: 'redo' } as Record<string, string>)[key] });
 }

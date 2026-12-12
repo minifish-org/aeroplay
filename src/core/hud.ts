@@ -4,7 +4,7 @@ import { creditDaily, dailyProgress, watchDaily, type DailyEvent, type DailyProg
 import { load, save } from './storage';
 const paths: Record<string, string> = {
   back: 'M15 5 8 12l7 7M8 12h12', restart: 'M19 7v5h-5M19 12a7 7 0 1 0-2 5',
-  undo: 'M9 5 3 10l6 5M3 10h11a6 6 0 0 1 0 12', hint: 'M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0l-1 3H9z',
+  redo: 'M15 5 21 10l-6 5M21 10H10a6 6 0 0 0 0 12', undo: 'M9 5 3 10l6 5M3 10h11a6 6 0 0 1 0 12', hint: 'M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0l-1 3H9z',
   play: 'm8 5 11 7-11 7z', pause: 'M8 5v14M16 5v14', human: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M5 21v-3a7 7 0 0 1 14 0v3',
   ai: 'M7 7h10v11H7zM12 3v4M9 11h.1M15 11h.1M9 15h6M3 10v5M21 10v5',
   sound: 'm3 9 4 0 5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8', notes: 'm5 16 10-10 3 3-10 10-4 1z',

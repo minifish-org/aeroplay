@@ -77,11 +77,14 @@ export function preview2048Move(grid: Grid, direction: MoveDirection) {
     changed: gridToString(next) !== gridToString(grid)
   };
 }
-export type MergeSave = {
+type Frame = {
   grid: Grid;
   score: number;
   moves: number;
-  history?: { grid: Grid; score: number; moves: number }[];
+};
+export type MergeSave = Frame & {
+  history?: Frame[];
+  future?: Frame[];
 };
 export type TileChange = {
   sources: number[];
@@ -98,7 +101,8 @@ export function validMergeSave(value: unknown): value is MergeSave {
     Number.isFinite(save.score) && save.score >= 0 && Number.isInteger(save.moves) && save.moves >= 0;
 }
 export function create2048Model(saved: unknown = null, best = 0, random = Math.random) {
-  const history: MergeSave[] = [];
+  const history: Frame[] = [], future: Frame[] = [];
+  const copyFrame = ({ grid, score, moves }: Frame): Frame => ({ grid: copyGrid(grid), score, moves });
   const model = {
     mode: 'playing' as 'playing' | 'paused' | 'over',
     grid: Array.from({ length: 4 }, () => Array<number>(4).fill(0)),
@@ -122,24 +126,26 @@ export function create2048Model(saved: unknown = null, best = 0, random = Math.r
       model.score = 0;
       model.moves = 0;
       model.changes = [];
-      history.length = 0;
+      history.length = future.length = 0;
       model.spawn();
       model.spawn();
     },
-    undo() {
-      const previous = history.pop();
-      if (!previous)
-        return false;
-      model.grid = copyGrid(previous.grid);
-      model.score = previous.score;
-      model.moves = previous.moves;
-      model.mode = 'playing';
+    restore(from: Frame[], to: Frame[]) {
+      if (model.mode === 'paused') return false;
+      const frame = from.pop();
+      if (!frame) return false;
+      to.push(copyFrame(model));
+      Object.assign(model, copyFrame(frame));
+      model.mode = model.canMove() ? 'playing' : 'over';
       model.changes = [];
       model.spawned = -1;
       model.epoch++;
       return true;
     },
+    undo() { return model.restore(history, future); },
+    redo() { return model.restore(future, history); },
     act(input: unknown) {
+      if (input === 'redo') return model.redo();
       if (input === 'undo')
         return model.undo();
       if (input === 'retry' || input === 'restart') {
@@ -152,7 +158,8 @@ export function create2048Model(saved: unknown = null, best = 0, random = Math.r
       const next = preview2048Move(model.grid, direction);
       if (!next.changed)
         return false;
-      history.push({ grid: copyGrid(model.grid), score: model.score, moves: model.moves });
+      future.length = 0;
+      history.push(copyFrame(model));
       if (history.length > 20)
         history.shift();
       model.changes = [];
@@ -182,11 +189,11 @@ export function create2048Model(saved: unknown = null, best = 0, random = Math.r
       model.mode = 'playing'; },
     saved(): MergeSave {
       return { grid: copyGrid(model.grid), score: model.score, moves: model.moves,
-        history: history.map(frame => ({ grid: copyGrid(frame.grid), score: frame.score, moves: frame.moves })) };
+        history: history.map(copyFrame), future: future.map(copyFrame) };
     },
     snapshot() {
       return { game: '2048', mode: model.mode, grid: copyGrid(model.grid), score: model.score, moves: model.moves,
-        best: model.best, undoCount: history.length,
+        best: model.best, undoCount: history.length, redoCount: future.length,
         highest: Math.max(...model.grid.flat()), epoch: model.epoch };
     },
     planning() {
@@ -195,7 +202,7 @@ export function create2048Model(saved: unknown = null, best = 0, random = Math.r
     },
     summary() {
       const highest = Math.max(...model.grid.flat());
-      return { score: model.score, best: model.best, moves: model.moves, undoCount: history.length,
+      return { score: model.score, best: model.best, moves: model.moves, undoCount: history.length, redoCount: future.length,
         milestone: Math.max(128, 2 ** (Math.floor(Math.log2(highest || 2)) + 1)), highest };
     }
   };
@@ -206,7 +213,10 @@ export function create2048Model(saved: unknown = null, best = 0, random = Math.r
     model.best = Math.max(model.best, model.score);
     if (Array.isArray(saved.history) && saved.history.length <= 20 && saved.history.every((frame, index) =>
       validMergeSave(frame) && frame.moves === saved.moves - saved.history!.length + index && frame.score <= saved.score))
-      history.push(...saved.history.map(frame => ({ grid: copyGrid(frame.grid), score: frame.score, moves: frame.moves })));
+      history.push(...saved.history.map(copyFrame));
+    if (Array.isArray(saved.future) && saved.future.length + history.length <= 20 && saved.future.every((frame, index) =>
+      validMergeSave(frame) && frame.moves === saved.moves + saved.future!.length - index && frame.score >= saved.score))
+      future.push(...saved.future.map(copyFrame));
     if (!model.canMove())
       model.mode = 'over';
   }

@@ -7,7 +7,7 @@ import type { MergeModel, TileChange } from './model';
 const point = (cell: number) => ({ x: (cell % 4 - 1.5) * 1.5, y: (1.5 - Math.floor(cell / 4)) * 1.5 });
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const ease = (value: number) => { const t = clamp(value); return t * t * (3 - 2 * t); };
-const colors = [INK.paper, INK.paper, INK.yellow, INK.yellow, INK.red, INK.red, INK.black];
+const colors = [INK.white, INK.paper, 0xf5c454, 0xe78932, INK.red, 0x952b32, INK.green, INK.blue, INK.purple, 0x372748, INK.black];
 const jellyColors = [0x55c3ed, 0xf684c7, 0xffb942, 0x4cd9a3, 0xb989fa, 0xff9078, 0x8d7bed, 0xf07ab4, 0xffa349];
 const css = (ink: number) => '#' + ink.toString(16).padStart(6, '0');
 type MergeContact = { axis: 'x' | 'y'; offset: number };
@@ -89,8 +89,8 @@ export function createView(stage: Stage, model: MergeModel) {
     const palette = jelly ? jellyColors : colors;
     const color = palette[Math.min(palette.length - 1, Math.max(0, Math.log2(value) - 1))];
     tile.face.material = stage.material(color, 0, 'ceramic');
-    const lightText = !jelly && (color === INK.black || color === INK.red);
-    const textColor = css(lightText ? INK.paper : INK.black);
+    const lightText = !jelly && value >= 32;
+    const textColor = css(lightText ? INK.white : INK.black);
     if (tile.label.userData.label.color !== textColor) {
       tile.label.userData.label.color = textColor;
       tile.label.userData.text = undefined;
