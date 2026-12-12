@@ -181,6 +181,7 @@ export function mountRun(context: GameContext, options: RunOptions) {
       retry.hidden = player.type !== 'ai' || !player.error || finished();
     if (nextButton)
       nextButton.hidden = !finished();
+    hud.ownership();
     hud.element.dataset.player = player.type;
     hud.element.dataset.playerStatus = player.status;
     const state = getAIModelState();

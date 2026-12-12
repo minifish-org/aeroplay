@@ -19,14 +19,16 @@ async function route(profile: PlayProfile = 'human') {
   const entry = games.find(game => game.id === location.hash.slice(1));
   if (!entry) {
     setPlayProfile('human');
+    const returning = root.querySelector<HTMLElement>('.game-stage')?.dataset.game;
     dispose = mountHub(root);
+    if (returning) root.querySelector<HTMLButtonElement>('.hub-card[data-game="' + returning + '"]')?.focus({ preventScroll: true });
     return;
   }
   if (entry.id === 'pushball')
     profile = 'human';
   const claim = setPlayProfile(profile);
   const player = new Player(profile === 'ai' ? new TamevPlayer() : new HumanPlayer(), claim);
-  const hud = new HUD(root, entry.name, () => { location.hash = 'hub'; });
+  const hud = new HUD(root, entry, player, () => { location.hash = 'hub'; });
   hud.element.dataset.game = entry.id;
   const close = () => { player.dispose(); hud.dispose(); };
   dispose = close;
@@ -48,6 +50,7 @@ async function route(profile: PlayProfile = 'human') {
     const teardown = module.default({ entry, stage, hud, store: namespace(entry.id === '2048' ? 'game2048' : entry.id), player,
       returnPersonal: () => { void route('human'); } });
     dispose = () => { teardown(); closeStage(); };
+    stage.renderer.domElement.focus({ preventScroll: true });
     if (profile === 'ai')
       player.start();
   }
@@ -61,7 +64,7 @@ async function route(profile: PlayProfile = 'human') {
 if (import.meta.env.PROD && 'serviceWorker' in navigator)
   window.addEventListener('load', () => { void navigator.serviceWorker.register('/service-worker.js').catch(error => console.warn(error)); });
 window.addEventListener('hashchange', () => { void route(); });
-window.addEventListener('keydown', event => { if (event.key.toLowerCase() !== 'f' || event.repeat || event.target instanceof HTMLElement && event.target.closest('button,select,input'))
+window.addEventListener('keydown', event => { if (event.metaKey || event.ctrlKey || event.altKey || event.key.toLowerCase() !== 'f' || event.repeat || event.target instanceof HTMLElement && event.target.closest('button,select,input'))
   return; if (document.fullscreenElement)
   void document.exitFullscreen();
 else

@@ -6,7 +6,7 @@ export function bindInput(host: HTMLElement, keyInput: (key: string, repeat: boo
     id: number;
   } | null = null;
   const down = (event: PointerEvent) => {
-    if (event.target instanceof Element && event.target.closest('button,summary,details,select,input,.hud-panel,.hud-inputs'))
+    if (event.button !== 0 || !event.isPrimary || event.target instanceof Element && event.target.closest('.hud-top,.hud-panel,.hud-inputs,.hud-ai'))
       return;
     host.querySelector('canvas')?.focus({ preventScroll: true });
     start = { x: event.clientX, y: event.clientY, id: event.pointerId };
@@ -27,6 +27,7 @@ export function bindInput(host: HTMLElement, keyInput: (key: string, repeat: boo
   };
   const cancel = () => { start = null; };
   const key = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || host.querySelector('.hud-more[open]')) return;
     if (event.target instanceof Element && event.target.closest('select,input,textarea'))
       return;
     if (event.target instanceof Element && event.target.closest('button,summary') && [' ', 'Enter'].includes(event.key))

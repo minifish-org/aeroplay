@@ -482,3 +482,4 @@ Original prompt: Revisit all games in this project and make them more fun to pla
 ## Daily Three and game improvements (2026-12-12)
 
 - Add local daily goals for all eight games. Verified calendar rollover, independent credit and expiry with verify-daily.mjs and played a Chromium swipe. Build passed. Changes excluding this log: +110/-1 lines. Totals: 9092 TypeScript and 759 CSS lines.
+- Redesign the game library and reserve in-stage space for guidance. Opened the hub and all games in WebKit on phone and desktop layouts and verified a native Chromium lamp toggle. Build passed. Changes excluding this log: +419/-357 lines. Totals: 9182 TypeScript and 740 CSS lines.

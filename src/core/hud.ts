@@ -1,3 +1,6 @@
+import type { GameEntry } from '../games/registry';
+import type { Player } from '../ai/player';
+import { creditDaily, dailyProgress, watchDaily, type DailyEvent, type DailyProgress } from './daily';
 import { load, save } from './storage';
 const paths: Record<string, string> = {
   back: 'M15 5 8 12l7 7M8 12h12', restart: 'M19 7v5h-5M19 12a7 7 0 1 0-2 5',
@@ -22,6 +25,9 @@ export class HUD {
   readonly actions: HTMLElement;
   private statsArea: HTMLElement;
   private status: HTMLElement;
+  private goal: HTMLElement;
+  private info: HTMLElement;
+  private stopDaily: () => void;
   private panelArea: HTMLElement;
   private selectionArea: HTMLElement;
   private aiBarArea: HTMLElement;
@@ -40,14 +46,17 @@ export class HUD {
   onChange = () => { };
   onMenuChange = (_open: boolean) => { };
   private keyDown = (event: KeyboardEvent) => { this.dismissIntro(); if (event.key === 'Escape') this.more.open = false; };
-  constructor(root: HTMLElement, name: string, back: () => void) {
-    root.innerHTML = '<section class="game-stage"><div class="hud"><div class="hud-top"><div class="hud-nav"></div><div class="hud-stats"></div><div class="hud-actions"><details class="hud-more"><summary aria-label="More options" title="More options"></summary><div class="hud-menu"></div></details></div></div><div class="play-area"><div class="hud-notice" role="status" aria-live="polite" hidden></div><div id="game-selection" class="hud-selection" role="status" aria-live="polite" aria-atomic="true"></div></div><div class="hud-inputs"></div><div class="hud-ai" role="group" aria-label="AI run controls" hidden><div class="hud-ai-actions"></div></div><div class="hud-panel" hidden></div></div></section>';
+  constructor(root: HTMLElement, private entry: GameEntry, private player: Player, back: () => void) {
+    root.innerHTML = '<section class="game-stage"><div class="hud"><div class="hud-top"><div class="hud-nav"></div><div class="hud-stats"></div><div class="hud-actions"><details class="hud-more"><summary aria-label="More options" title="More options"></summary><div class="hud-menu"></div></details></div><div class="hud-strip"><span class="hud-goal" role="status"><i class="star"></i><span></span></span><div class="hud-notice" role="status" aria-live="polite" hidden></div><span class="hud-info"></span></div></div><div class="play-area"><div id="game-selection" class="hud-selection" role="status" aria-live="polite" aria-atomic="true"></div></div><div class="hud-inputs"></div><div class="hud-ai" role="group" aria-label="AI run controls" hidden><div class="hud-ai-actions"></div></div><div class="hud-panel" hidden></div></div></section>';
     this.element = root.querySelector('.game-stage')!;
     this.playArea = root.querySelector('.play-area')!;
     this.inputs = root.querySelector('.hud-inputs')!;
     this.actions = root.querySelector('.hud-actions')!;
     this.statsArea = root.querySelector('.hud-stats')!;
     this.status = root.querySelector('.hud-notice')!;
+    this.goal = root.querySelector('.hud-goal')!;
+    this.info = root.querySelector('.hud-info')!;
+    this.stopDaily = watchDaily(() => this.showGoal(dailyProgress(entry.id)));
     this.panelArea = root.querySelector('.hud-panel')!;
     this.selectionArea = root.querySelector('.hud-selection')!;
     this.aiBarArea = root.querySelector('.hud-ai')!;
@@ -68,7 +77,7 @@ export class HUD {
     const button = this.button('back', 'Back', 'back', back);
     nav.append(button);
     const title = document.createElement('h1');
-    title.textContent = name;
+    title.textContent = entry.name;
     nav.append(title);
     const wide = innerWidth > innerHeight && Math.min(innerWidth, innerHeight) <= 700;
     this.element.dataset.wide = String(wide);
@@ -97,9 +106,8 @@ export class HUD {
     return button;
   }
   label(button: HTMLButtonElement, text: string, accessible = text) {
-    button.querySelector('span')!.textContent = text;
-    button.setAttribute('aria-label', accessible);
-    button.title = accessible;
+    if (button.querySelector('span')!.textContent !== text) button.querySelector('span')!.textContent = text;
+    if (button.title !== accessible) { button.setAttribute('aria-label', accessible); button.title = accessible; }
     const symbol = ({ Resume: 'play', Pause: 'pause', 'Take over': 'human', Watch: 'ai' } as Record<string, string>)[text];
     if (symbol && button.dataset.symbol !== symbol) { button.querySelector('svg')?.replaceWith(icon(symbol)); button.dataset.symbol = symbol; }
   }
@@ -130,6 +138,26 @@ export class HUD {
     for (const button of buttons)
       if (button.parentElement !== this.aiArea)
         this.aiArea.append(button);
+  }
+  insight(text: string) {
+    if (this.info.textContent !== text) this.info.textContent = text;
+  }
+  private showGoal(progress: DailyProgress) {
+    if (this.player.hasUsedAI) return this.ownership();
+    const { count, target, done, label } = progress;
+    this.goal.dataset.done = String(done);
+    this.goal.querySelector('span')!.textContent = label + (done ? ' · Done' : target > 1 ? ' · ' + count + '/' + target : '');
+  }
+  credit(event: DailyEvent, amount = 1, cell?: string) {
+    if (this.player.hasUsedAI || this.player.type !== 'human') return;
+    const progress = creditDaily(this.entry.id, event, amount, cell);
+    if (progress.event === event) this.showGoal(progress);
+  }
+  ownership() {
+    if (!this.player.hasUsedAI) return;
+    this.goal.dataset.assisted = 'true';
+    this.goal.dataset.done = 'false';
+    this.goal.querySelector('span')!.textContent = this.player.type === 'ai' ? 'Watching TAMEV' : 'Takeover · AI record';
   }
   stats(values: Record<string, string | number>) {
     for (const [key, field] of this.fields) field.hidden = !(key in values);
@@ -229,5 +257,5 @@ export class HUD {
     this.introTimer = window.setTimeout(() => this.dismissIntro(), 5000);
   }
   private dismissIntro() { if (!this.introNotice) return; this.introNotice = ''; window.clearTimeout(this.introTimer); this.showNotice(); }
-  dispose() { window.clearTimeout(this.introTimer); window.removeEventListener('keydown', this.keyDown); this.onMenuChange = () => { }; }
+  dispose() { this.stopDaily(); window.clearTimeout(this.introTimer); window.removeEventListener('keydown', this.keyDown); this.onMenuChange = () => { }; }
 }

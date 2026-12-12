@@ -1,90 +1,147 @@
-import { games } from '../games/registry';
+import { games, type GameEntry } from '../games/registry';
+import { dailyProgress, dailyTarget, localDay, watchDaily } from '../core/daily';
 import { load, namespace } from '../core/storage';
 import { setTheme, themePreference, type Theme } from '../core/theme';
+
+function personalRecord(id: GameEntry['id']) {
+  const store = namespace(id === '2048' ? 'game2048' : id);
+  const best = store.load<number>('best', 0);
+  const score = best ? 'Best ' + best.toLocaleString() : 'No record yet';
+  switch (id) {
+    case 'cargo': {
+      const run = store.load<{ level: number; moves: number } | null>('run', null);
+      const count = Object.keys(store.load('stars', {}) ?? {}).length;
+      return { text: 'Island ' + ((run?.level ?? 0) + 1) + ' · ' + count + ' delivered', resume: !!run?.moves };
+    }
+    case 'pushball': {
+      const wins = store.load<number>('wins', 0), matches = store.load<number>('matches', 0);
+      return { text: wins + (wins === 1 ? ' win' : ' wins') + ' · ' + matches + (matches === 1 ? ' match' : ' matches') };
+    }
+    case 'lightsout': {
+      const run = store.load<{ level: number; moves: number } | null>('state-v2', null);
+      return { text: 'Puzzle ' + (run?.level ?? 1) + ' · ' + (run?.moves ?? 0) + (run?.moves === 1 ? ' move' : ' moves'), resume: !!run?.moves };
+    }
+    case 'sudoku': {
+      const time = store.load<number | null>('bestSeconds', null);
+      const run = store.load<{ number?: number; puzzleIndex?: number; elapsedSeconds?: number } | null>('state-v2', null);
+      const number = run?.number ?? (run?.puzzleIndex ?? 0) + 1;
+      const record = time === null ? '' : ' · Best ' + Math.floor(time / 60) + ':' + String(Math.floor(time % 60)).padStart(2, '0');
+      return { text: 'Puzzle ' + number + record, resume: !!run?.elapsedSeconds };
+    }
+    case 'flappy':
+    case 'sky': {
+      const flight = store.load<{ mode?: string; state?: { mode: string } } | null>('run', null);
+      return { text: score, resume: ['playing', 'paused'].includes(flight?.state?.mode ?? flight?.mode ?? '') };
+    }
+    default: {
+      const run = store.load<{ moves: number } | null>(id === '2048' ? 'state' : 'run', null);
+      return { text: score, resume: !!run?.moves };
+    }
+  }
+}
+
 export function mountHub(root: HTMLElement) {
-  root.innerHTML = `<main class="hub"><header><h1>aero<span>play</span></h1><div class="hub-tools">
-    <span class="offline-state" role="status"></span>
-    <fieldset class="theme-picker"><legend>Theme</legend>
-      <label><input type="radio" name="theme" value="postmodern"><span>Postmodern</span></label>
-      <label><input type="radio" name="theme" value="jelly"><span>Jelly</span></label>
-    </fieldset>
-  </div></header><div class="hub-grid"></div></main>`;
+  root.innerHTML = `<main class="hub">
+    <header>
+      <h1><svg viewBox="0 0 50 44" aria-hidden="true"><path d="M0 38 24 3h24L24 38H0Z" fill="currentColor"/><path d="M0 3h18L9 16Z" fill="var(--coral)"/><path d="M31 38 44 19v19Z" fill="var(--gold)"/></svg>aero<span>play</span></h1>
+      <span class="offline-state" role="status"></span>
+      <fieldset class="theme-picker"><legend>Theme</legend>
+        <label><input type="radio" name="theme" value="postmodern"><span>Postmodern</span></label>
+        <label><input type="radio" name="theme" value="jelly"><span>Jelly</span></label>
+      </fieldset>
+    </header>
+    <section class="daily" aria-label="Daily challenges">
+      <strong>Daily Three</strong>
+      <span class="daily-count" role="status"></span>
+      <span class="daily-copy"></span>
+      <div class="week" role="img"></div>
+    </section>
+    <div class="hub-grid"></div>
+  </main>`;
   document.title = 'AeroPlay';
-  const grid = root.querySelector<HTMLElement>('.hub-grid')!, last = load('last-game', '2048');
-  const previews = new Map<string, { image: HTMLImageElement; media: HTMLElement }>();
-  function showPreviews(theme: Theme) {
-    for (const [id, { image, media }] of previews) {
-      const source = '/assets/previews/' + id + (theme === 'jelly' ? '-jelly' : '') + '.jpg';
-      image.src = source;
-      if (theme === 'jelly')
-        media.style.setProperty('--preview-fill', `url(${source})`);
-      else
-        media.style.removeProperty('--preview-fill');
-    }
-  }
-  function layout() { const phone = Math.min(innerWidth, innerHeight) <= 700, columns = phone && innerHeight > innerWidth ? 2 : 4; grid.style.setProperty('--columns', String(columns)); grid.style.setProperty('--rows', String(8 / columns)); }
-  layout();
-  window.addEventListener('resize', layout);
-  function record(id: string) {
-    const store = namespace(id === '2048' ? 'game2048' : id);
-    if (id === 'cargo')
-      return Object.keys(store.load<Record<string, number>>('stars', {})).length + ' islands delivered';
-    if (id === 'pushball')
-      return store.load('wins', 0) + ' wins';
-    if (id === 'lightsout')
-      return 'Puzzle ' + store.load('state-v2', { level: 1 }).level;
-    if (id === 'sudoku') {
-      const best = store.load<number | null>('bestSeconds', null);
-      const puzzle = store.load<{ number?: number }>('state-v2', {}).number ?? 1;
-      return (best === null ? 'No record yet' : Math.floor(best / 60) + ':' + String(Math.floor(best % 60)).padStart(2, '0') + ' best') + ' · #' + puzzle;
-    }
-    const best = store.load<number>('best', 0);
-    return best ? 'Best ' + best.toLocaleString() : 'No record yet';
-  }
-  for (const [index, entry] of games.entries()) {
+  const grid = root.querySelector<HTMLElement>('.hub-grid')!, last = load<string>('last-game', '');
+  const cards = games.map((entry, index) => {
     const card = document.createElement('button');
     card.className = 'hub-card';
     card.dataset.game = entry.id;
     card.style.setProperty('--accent', entry.accent);
-    const image = document.createElement('img');
-    image.alt = '';
-    image.className = 'card-preview';
-    const media = document.createElement('div');
-    media.className = 'card-media';
-    media.append(image);
-    previews.set(entry.id, { image, media });
-    const title = document.createElement('strong');
-    title.textContent = entry.name;
-    const value = document.createElement('span');
-    value.textContent = record(entry.id);
-    value.className = 'card-record';
-    const caption = document.createElement('div');
-    caption.className = 'card-caption';
-    const edition = document.createElement('span');
-    edition.className = 'card-edition';
-    edition.textContent = String(index + 1).padStart(2, '0');
-    edition.setAttribute('aria-hidden', 'true');
-    caption.append(title, value, edition);
-    card.append(media, caption);
-    if (entry.id === last)
-      card.dataset.last = 'true';
+    const record = personalRecord(entry.id);
+    const recent = entry.id === last;
+    if (recent) card.dataset.last = 'true';
+    card.innerHTML = `<span class="card-media">
+        <img class="card-preview" alt="">
+        <span class="card-edition" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>
+        ${recent ? '<span class="card-return">' + (record.resume ? 'Continue' : 'Last played') + '</span>' : ''}
+      </span>
+      <span class="card-caption"><strong>${entry.name}</strong>
+        <span class="card-record"></span>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 16h19M16 6l10 10-10 10" stroke="currentColor" stroke-width="2.8" fill="none"/></svg>
+      </span>
+      <span class="card-goal"><i class="star"></i><span></span><b></b></span>`;
+    card.querySelector('.card-record')!.textContent = record.text;
     card.addEventListener('click', () => { location.hash = entry.id; });
+    card.setAttribute('aria-keyshortcuts', String(index + 1));
     grid.append(card);
+    return { id: entry.id, card, image: card.querySelector('img')!, goal: card.querySelector<HTMLElement>('.card-goal')! };
+  });
+  const refresh = () => {
+    const day = localDay(), week = Array<number>(7).fill(0);
+    for (const { id, card, goal } of cards) {
+      const { count, target, label, completed, done } = dailyProgress(id, day);
+      for (const stamp of completed) week[6 + stamp - day]++;
+      card.dataset.done = String(done);
+      goal.querySelector('span')!.textContent = label;
+      goal.querySelector('b')!.textContent = done ? 'Done' : count ? count + '/' + target : '';
+    }
+    const total = week[6];
+    const completed = total >= dailyTarget;
+    const summary = root.querySelector<HTMLElement>('.daily')!;
+    summary.dataset.done = String(completed);
+    summary.querySelector('.daily-count')!.textContent = completed ? total + ' goals' : total + ' / ' + dailyTarget;
+    summary.querySelector('.daily-copy')!.textContent = total === games.length ? 'All eight complete!' : completed ? 'Day complete!' : 'Finish any 3 goals';
+    const strip = summary.querySelector('.week')!;
+    strip.setAttribute('aria-label', week.filter(n => n >= dailyTarget).length + ' of the last 7 days complete');
+    strip.replaceChildren(...week.map((earned, i) => {
+      const slot = document.createElement('span');
+      const date = new Date((day - 6 + i) * 86400000);
+      slot.textContent = 'SMTWTFS'[date.getUTCDay()];
+      slot.title = date.toLocaleDateString('en', { timeZone: 'UTC', month: 'short', day: 'numeric' }) + ' · ' + earned + ' goals';
+      slot.classList.toggle('complete', earned >= dailyTarget);
+      return slot;
+    }));
+  };
+  const stop = watchDaily(refresh);
+  function showPreviews(theme: Theme) {
+    for (const { id, image } of cards)
+      image.src = '/assets/previews/' + id + (theme === 'jelly' ? '-jelly' : '') + '.jpg';
   }
   const theme = themePreference();
   showPreviews(theme);
   root.querySelectorAll<HTMLInputElement>('.theme-picker input').forEach(choice => {
     choice.checked = choice.value === theme;
     choice.addEventListener('change', () => {
-      if (!choice.checked)
-        return;
+      if (!choice.checked) return;
       const selection = choice.value === 'jelly' ? 'jelly' : 'postmodern';
       setTheme(selection);
       showPreviews(selection);
     });
   });
-  if (import.meta.env.PROD && 'serviceWorker' in navigator)
-    void navigator.serviceWorker.ready.then(() => { const state = root.querySelector('.offline-state'); if (state)
-      state.textContent = 'Offline ready'; });
-  return () => { window.removeEventListener('resize', layout); };
+  const keyboard = (event: KeyboardEvent) => {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.repeat) return;
+    if (/^[1-8]$/.test(event.key)) cards[Number(event.key) - 1].card.click();
+    if (!(event.target instanceof HTMLButtonElement)) return;
+    const index = cards.findIndex(({ card }) => card === event.target);
+    const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[event.key];
+    if (index >= 0 && offset) {
+      event.preventDefault();
+      cards[index + offset]?.card.focus();
+    }
+  };
+  window.addEventListener('keydown', keyboard);
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    const status = root.querySelector('.offline-state')!;
+    void navigator.serviceWorker.ready.then(() => { status.textContent = 'Offline ready'; });
+  }
+  return () => { stop(); window.removeEventListener('keydown', keyboard); };
 }
