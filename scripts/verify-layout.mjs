@@ -1,12 +1,17 @@
-import { assert, games, viewports, base, launch, context, harness, mechanics, inspectLayout as inspect, models, fullMatch } from './verify-lib.mjs';
+import { assert, games, viewports, layoutSizes, base, launch, context, harness, mechanics, inspectLayout as inspect, models, fullMatch } from './verify-lib.mjs';
 import { readFile } from 'node:fs/promises';
 
 const browser = await launch();
 
 try {
   const failures = [];
-  for (const vp of [...viewports,{name:'macbook-min',width:1440,height:900,deviceScaleFactor:2,isMobile:false,hasTouch:false}]) {
-    const ctx = await context(browser, vp), h = await harness(ctx, undefined, `output/layout-${vp.name}`);
+  for (const theme of ['postmodern', 'jelly']) for (const vp of layoutSizes) {
+    const folder = 'output/layout-' + (theme === 'jelly' ? 'jelly-' : '') + vp.name;
+    const ctx = await context(browser, vp), h = await harness(ctx, undefined, folder);
+    if (theme === 'jelly') {
+      await h.open('hub');
+      await h.page.getByRole('radio', { name: 'Jelly' }).check();
+    }
     for (const route of ['hub', ...games]) {
       await h.open(route);
       await h.page.waitForTimeout(450);
@@ -14,7 +19,7 @@ try {
         await inspect(h, route, vp);
         if (route !== 'hub') { await h.page.getByLabel('More options', { exact: true }).click(); await inspect(h, route + '-menu', vp); await h.page.getByLabel('More options', { exact: true }).click(); }
       } catch (error) {
-        failures.push(`${route} ${vp.name}: ${error.message}`);
+        failures.push(`${theme} ${route} ${vp.name}: ${error.message}`);
       }
       await h.shot(route);
       assert.equal(await h.page.locator('.player-settings,dialog,.grid-2048,.match3-cell,.sudoku-cell,.light-cell').count(), 0, 'No old settings or DOM board overlays');
@@ -25,10 +30,10 @@ try {
     }
     h.clean();
     await ctx.close();
-    console.log(`Checked 9 pages × ${vp.name} ${vp.width}×${vp.height}`);
+    console.log(`Checked ${theme} 9 pages × ${vp.name} ${vp.width}×${vp.height}`);
   }
-  assert.deepEqual(failures, [], 'All36 exact layouts: no scroll, overflow, clipped controls or gameplay overlap');
-  console.log('PASS all27 requested device layouts plus nine at MacBook1440×900');
+  assert.deepEqual(failures, [], 'No scrolling, overflow, clipped controls or gameplay overlap in either theme');
+  console.log('PASS', 2 * (games.length + 1) * layoutSizes.length, 'layouts across both themes, including 1440×900');
   const rotation=await context(browser,{deterministic:true}),rr=await harness(rotation);
   await rr.open('sudoku');await rr.pick({type:'select',index:2});await rr.action('notes').click();await rr.button('2').click();
   const sudoku=await rr.state();
@@ -54,6 +59,9 @@ try {
       await ah.open(game);await ah.button('Watch TAMEV').click();await ah.page.waitForFunction(()=>JSON.parse(window.render_game_to_text()).ai.info?.initializations===1);
       await inspect(ah,game+'-ai-playing',vp);
       if(await ah.action('ai-pause').isVisible()){await ah.action('ai-pause').click();await inspect(ah,game+'-ai-paused',vp);}
+      await ah.button('Take over').click();
+      assert(await ah.action('personal').isVisible(), game + ' can return to the personal save after takeover');
+      await inspect(ah,game+'-takeover',vp);
     }
     await ah.open('2048',{'aeroplay:game2048:state':{grid:[[2,4,2,4],[4,2,4,2],[2,4,2,4],[4,2,4,2]],score:100,moves:20}});await inspect(ah,'2048-result',vp);
     await ah.open('sudoku',{'aeroplay:sudoku:state-v2':{number:1,board:[...m.gsudoku.sudokuPuzzle(1).solution].map(Number),elapsedSeconds:64,mistakes:1,bestSeconds:64}});await inspect(ah,'sudoku-result',vp);

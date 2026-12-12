@@ -90,6 +90,7 @@ export class Stage {
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.domElement.dataset.renderer = 'three';
     this.renderer.domElement.setAttribute('aria-label', 'Game scene');
+    this.renderer.domElement.setAttribute('aria-describedby', 'game-selection');
     this.renderer.domElement.tabIndex = 0;
     for (const [color, intensity, x, y, z] of [[0xffebca, 4.4, -5, 11, 6], [0xb9d1f2, .65, 7, 4, -2], [0xf8e8c9, 1, 1, 5, -8]]) {
       const light = new DirectionalLight(color, intensity);

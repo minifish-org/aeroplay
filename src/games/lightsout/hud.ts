@@ -1,3 +1,4 @@
+import { formatCount } from '../../core/hud';
 import type { GameContext } from '../../core/loop';
 import type { LightsModel } from './model';
 export function createHUD({ hud, player }: GameContext, model: LightsModel, cursor: () => number) {
@@ -18,13 +19,16 @@ export function createHUD({ hud, player }: GameContext, model: LightsModel, curs
       hud.insight(off + ' off · ' + on + ' on');
       hud.selection('Row ' + (1 + Math.floor(cell / s.size)) + ', column ' + (1 + cell % s.size) +
         (model.board[cell] ? ', lit. ' : ', unlit. ') + off + ' off and ' + on + ' on.');
-    } else hud.insight(s.lit + ' lit');
+    } else {
+      hud.insight(s.lit + ' lit');
+      hud.selection(model.mode === 'won' ? 'Puzzle solved.' : 'Move with arrows. Enter or Space toggles a lamp.');
+    }
     undo.disabled = !s.undoCount || player.type === 'ai';
     hint.disabled = model.mode !== 'playing' || player.type === 'ai';
     retry.disabled = player.type === 'ai';
     hint.hidden = retry.hidden = model.mode === 'won';
     if (model.mode === 'won')
-      hud.panel('Lights out', s.stars + ' stars · ' + s.moves + ' moves' + (s.hintsUsed ? ' · Hint used' : ''), player.type === 'ai' ? [] : [
+      hud.panel('Lights out', formatCount(s.stars, 'star') + ' · ' + formatCount(s.moves, 'move') + (s.hintsUsed ? ' · Hint used' : ''), player.type === 'ai' ? [] : [
         { label: 'Next puzzle', symbol: 'next', press: () => submit('next') },
         { label: 'Retry', symbol: 'restart', press: () => submit('retry') }
       ]);

@@ -1,4 +1,4 @@
-import { assert, games, viewports, launch, context, harness, models, inspectLayout } from './verify-lib.mjs';
+import { assert, games, viewports, launch, context, harness, models, inspectLayout, layoutSizes } from './verify-lib.mjs';
 
 const m = await models();
 const browser = await launch();
@@ -29,14 +29,23 @@ try {
   } });
   await play.swipe('left');
   await count('1 / 3');
+  assert.match(await home.page.locator('.week span').last().getAttribute('title'), / · 1 goal$/);
+  await home.page.waitForFunction(() =>
+    document.querySelector('.hub-card[data-last=true]')?.dataset.game === '2048' &&
+    document.querySelector('[data-game="2048"] .card-record').textContent === 'Best 12');
+  assert.equal(await home.page.locator('[data-game="2048"] .card-return').textContent(), 'Continue');
   await play.open('lightsout');
   const lamps = await play.state();
   for (const tap of m.glightsout.solveLights(lamps.board, lamps.size)) await play.pick(tap);
   await count('2 / 3');
+  assert.match(await home.page.locator('.week span').last().getAttribute('title'), / · 2 goals$/);
   await play.open('cargo');
   const cargo = await play.state();
   for (const dir of m.gcargo.solveCargo(cargo.board, cargo.state).moves) await play.action(dir).click();
   await count('3 goals');
+  await home.page.waitForFunction(() => document.querySelector('[data-game="cargo"] .card-record').textContent.endsWith('1 delivered'));
+  assert.equal(await home.page.locator('.card-return:visible').count(), 1);
+  assert.equal(await home.page.locator('.hub-card[data-last=true]').getAttribute('data-game'), 'cargo');
   assert.equal(await home.page.locator('.week .complete').count(), 1);
   await play.button('Back').click();
   await play.page.waitForSelector('.hub-card[data-game=cargo][data-last=true]');
@@ -66,7 +75,7 @@ try {
   await ctx.close();
   console.log('PASS three real goals across tabs, local midnight, weekly history, keyboard shortcuts and focus return');
 
-  for (const vp of [...viewports, { ...viewports[2], width: 1440, height: 900, name: 'macbook-min' }]) {
+  for (const vp of layoutSizes) {
     const layout = await context(browser, { ...vp, ...options });
     const h = await harness(layout, undefined, folder);
     await h.page.clock.setFixedTime(fixed);

@@ -2,6 +2,10 @@ import type { GameEntry } from '../games/registry';
 import type { Player } from '../ai/player';
 import { creditDaily, dailyProgress, watchDaily, type DailyEvent, type DailyProgress } from './daily';
 import { load, save } from './storage';
+export function formatCount(value: number, noun: string, plural = noun + 's') {
+  return value + ' ' + (value === 1 ? noun : plural);
+}
+
 const paths: Record<string, string> = {
   back: 'M15 5 8 12l7 7M8 12h12', restart: 'M19 7v5h-5M19 12a7 7 0 1 0-2 5',
   redo: 'M15 5 21 10l-6 5M21 10H10a6 6 0 0 0 0 12', undo: 'M9 5 3 10l6 5M3 10h11a6 6 0 0 1 0 12', hint: 'M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0l-1 3H9z',
@@ -55,7 +59,34 @@ export class HUD {
     }
   };
   constructor(root: HTMLElement, private entry: GameEntry, private player: Player, back: () => void) {
-    root.innerHTML = '<section class="game-stage"><div class="hud"><div class="hud-top"><div class="hud-nav"></div><div class="hud-stats"></div><div class="hud-actions"><details class="hud-more"><summary aria-label="More options" title="More options"></summary><div class="hud-menu"></div></details></div><div class="hud-strip"><span class="hud-goal" role="status"><i class="star"></i><span></span></span><div class="hud-notice" role="status" aria-live="polite" hidden></div><span class="hud-info"></span></div></div><div class="play-area"><div id="game-selection" class="hud-selection" role="status" aria-live="polite" aria-atomic="true"></div></div><div class="hud-inputs"></div><div class="hud-ai" role="group" aria-label="AI run controls" hidden><span class="hud-ai-status" role="status"></span><div class="hud-ai-actions"></div></div><div class="hud-panel" hidden></div></div></section>';
+    root.innerHTML = `<section class="game-stage">
+      <div class="hud">
+        <div class="hud-top">
+          <div class="hud-nav"></div>
+          <div class="hud-stats"></div>
+          <div class="hud-actions">
+            <details class="hud-more">
+              <summary aria-label="More options" title="More options"></summary>
+              <div class="hud-menu"></div>
+            </details>
+          </div>
+          <div class="hud-strip">
+            <span class="hud-goal" role="status"><i class="star"></i><span></span></span>
+            <div class="hud-notice" role="status" aria-live="polite" hidden></div>
+            <span class="hud-info"></span>
+          </div>
+        </div>
+        <div class="play-area">
+          <div id="game-selection" class="hud-selection" role="status" aria-live="polite" aria-atomic="true"></div>
+        </div>
+        <div class="hud-inputs"></div>
+        <div class="hud-ai" role="group" aria-label="AI run controls" hidden>
+          <span class="hud-ai-status" role="status"></span>
+          <div class="hud-ai-actions"></div>
+        </div>
+        <div class="hud-panel" hidden></div>
+      </div>
+    </section>`;
     this.element = root.querySelector('.game-stage')!;
     this.playArea = root.querySelector('.play-area')!;
     this.inputs = root.querySelector('.hud-inputs')!;
@@ -236,6 +267,7 @@ export class HUD {
       return;
     // While the AI owns the run its controls live in the reserved AI bar, never in a panel.
     if (this.element.dataset.player === 'ai') {
+      this.lastPanel = '';
       this.panelArea.hidden = true;
       return;
     }

@@ -579,6 +579,7 @@ try {
   assert.equal(await ph.action('mode').count(), 0, 'Fixed TAMEV opponent');
   const completed = await fullMatch(ph);
   await ph.shot('pushball-result');
+  assert.equal(await ph.page.locator('.hud-panel p').textContent(), completed.score.join('–') + ' · 0 wins / 1 match');
   assert(completed.ai.decisions > 0, 'Actual local model supplies ordinary match input');
   const records = await ph.page.evaluate(() => ({ human: localStorage.getItem('aeroplay:pushball:matches'), assisted: localStorage.getItem('aeroplay:ai:pushball:matches') }));
   assert.equal(records.human, '1');

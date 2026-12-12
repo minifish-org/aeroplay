@@ -1,3 +1,4 @@
+import { formatCount } from '../../core/hud';
 import type { GameContext } from '../../core/loop';
 import { SECTOR_LENGTH, type SkyRun } from './model';
 export function skyHUD(context: GameContext, model: SkyRun) {
@@ -19,7 +20,8 @@ export function skyHUD(context: GameContext, model: SkyRun) {
     const state = model.state;
     hud.stats({ Score: state.score, Sector: state.sector, Shield: state.shield ? 'On' : state.invincible ? 'Safe' : 'Off', Flown: (state.total / 1000).toFixed(1) + ' km' });
     const boostText = state.boost > 0 ? 'Boost ' + state.boost.toFixed(1) + 's' : 'Boost ' + Math.round(state.charge) + '%';
-    hud.insight(state.rings + (state.rings === 1 ? ' ring' : ' rings') + ' · ' + boostText);
+    const rings = formatCount(state.rings, 'ring');
+    hud.insight(rings + ' · ' + boostText);
     meter.value = state.distance;
     meter.setAttribute('aria-valuetext', Math.round(state.distance) + ' of ' + SECTOR_LENGTH + ' meters into sector ' + state.sector);
     caption.textContent = Math.round(state.distance) + ' / ' + SECTOR_LENGTH + ' m';
@@ -28,7 +30,14 @@ export function skyHUD(context: GameContext, model: SkyRun) {
     hud.label(boost, state.boost > 0 ? 'Boost ' + state.boost.toFixed(1) + 's' : state.charge < 100 ? 'Boost ' + Math.round(state.charge) + '%' : 'Boost', state.boost > 0 ? 'Boost active: ' + state.boost.toFixed(1) + ' seconds remaining' : state.charge < 100 ? 'Boost charge: ' + Math.round(state.charge) + ' percent' : 'Boost ready');
     pause.hidden = player.type === 'ai' || state.mode !== 'playing';
     const title = state.mode === 'ready' ? 'Ready to fly' : state.mode === 'paused' ? 'Flight paused' : state.mode === 'over' ? 'Barrier hit' : '';
-    hud.panel(title, state.mode === 'ready' ? 'Follow the gold rings. A red lane warns of danger.' : state.score + ' points · ' + state.rings + ' rings · sector ' + state.sector + (state.mode === 'over' ? ' · ' + Math.round(state.total) + ' m flown · Best streak ' + state.maxCombo : ''), player.type === 'ai' ? [] : [{ label: state.mode === 'ready' ? 'Start flight' : state.mode === 'paused' ? 'Resume' : 'Fly again', symbol: 'play', press: () => send(state.mode === 'ready' ? 'start' : state.mode === 'paused' ? 'pause' : 'restart') }]);
+    const detail = state.mode === 'ready' ? 'Follow the gold rings. A red lane warns of danger.'
+      : formatCount(state.score, 'point') + ' · ' + rings + ' · sector ' + state.sector +
+        (state.mode === 'over' ? ' · ' + Math.round(state.total) + ' m flown · Best streak ' + state.maxCombo : '');
+    hud.panel(title, detail, player.type === 'ai' ? [] : [{
+      label: state.mode === 'ready' ? 'Start flight' : state.mode === 'paused' ? 'Resume' : 'Fly again',
+      symbol: 'play',
+      press: () => send(state.mode === 'ready' ? 'start' : state.mode === 'paused' ? 'pause' : 'restart')
+    }]);
     hud.notice(state.messageTime > 0 ? state.message : '');
   };
 }

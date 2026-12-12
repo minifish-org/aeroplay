@@ -72,7 +72,6 @@ export default function mount(context: GameContext) {
     const value = model.board[index], notes = model.notes[index];
     hud.selection(`Row ${Math.floor(index / 9) + 1}, column ${index % 9 + 1}. ${value ? 'Digit ' + value : 'Empty'}. ${model.givens.includes(index) ? 'Given; cannot edit' : 'Editable'}.${notes.length ? ' Pencil notes ' + notes.join(', ') + '.' : ''}${model.invalid(index) ? ' Incorrect digit.' : ''}`);
   };
-  stage.renderer.domElement.setAttribute('aria-describedby', 'game-selection');
   const dispose = mountRun(context, { model, audio, timer: true,
     accepted: input => {
       const cell = model.selected;
@@ -95,5 +94,5 @@ export default function mount(context: GameContext) {
     board = nextBoard; notes = nextNotes; mistakes = model.mistakes;
     mode = model.mode; number = model.number; selected = model.selected;
   }, active: view.active, inspect: () => ({ visual: view.inspect() }), refresh: () => { updateHUD(); selection(); persist(); autoAdvance(); }, persist, keys });
-  return () => { window.clearTimeout(autoNext); dispose(); view.dispose(); stage.renderer.domElement.removeAttribute('aria-describedby'); };
+  return () => { window.clearTimeout(autoNext); dispose(); view.dispose(); };
 }

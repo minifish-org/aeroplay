@@ -137,6 +137,8 @@
   object-fit:cover;
   transition:transform .35s ease-out;
 }
+.hub-card[data-game=sky] .card-preview { object-position:50% 70%; }
+.hub-card[data-game="2048"] .card-preview { object-position:50% 72%; }
 .card-edition,.card-return {
   position:absolute;
   top:0;

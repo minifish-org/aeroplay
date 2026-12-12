@@ -23,6 +23,9 @@ for (const id of games) {
   assert.equal(dailyProgress(id, today + 1).count, 0);
   assert.deepEqual(dailyProgress(id, today + 6).completed, [today]);
   assert.deepEqual(dailyProgress(id, today + 7).completed, []);
+  values.set(key, JSON.stringify({ day: today, count: 0, completed: [today - 7, today, today, null, today + 1] }));
+  assert.equal(dailyProgress(id).done, true);
+  assert.deepEqual(dailyProgress(id).completed, [today], 'Only one completion per game and date');
 }
 assert.equal(values.size, games.length);
 console.log('PASS local calendar, rotating goals, deduplication, independent daily progress and seven-day expiry');

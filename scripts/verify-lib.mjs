@@ -13,6 +13,12 @@ export const viewports = [
   { name: 'iphone-landscape', width: 844, height: 390, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
   { name: 'macbook', width: 1512, height: 982, deviceScaleFactor: 2, isMobile: false, hasTouch: false },
 ];
+export const layoutSizes = [
+  ...viewports,
+  { ...viewports[2], name: 'macbook-min', width: 1440, height: 900 },
+  { ...viewports[0], name: 'iphone-compact-portrait', width: 375, height: 667 },
+  { ...viewports[1], name: 'iphone-compact-landscape', width: 812, height: 375 }
+];
 export async function engine() {
   return (await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright'))[browserName];
 }

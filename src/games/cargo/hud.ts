@@ -1,3 +1,4 @@
+import { formatCount } from '../../core/hud';
 import type { GameContext } from '../../core/loop';
 import { cargoCorner, type CargoRun } from './model';
 export function cargoHUD(context: GameContext, model: CargoRun, hint: () => void) {
@@ -21,8 +22,17 @@ export function cargoHUD(context: GameContext, model: CargoRun, hint: () => void
     help.disabled = thinking || model.mode !== 'playing' || player.type === 'ai';
     hud.stats({ Delivered: model.state.crates.filter(c => model.board.goals.includes(c)).length + '/' + model.board.goals.length,
       Pushes: model.pushes + '/' + model.data.par });
-    hud.insight(model.walk.length ? 'Walking · ' + model.walk.length : 'Island ' + (model.level + 1) + ' · ' + model.moves + (model.moves === 1 ? ' move' : ' moves'));
+    hud.insight(model.walk.length ? 'Walking · ' + model.walk.length : 'Island ' + (model.level + 1) + ' · ' + formatCount(model.moves, 'move'));
     hud.notice(message || (thinking ? 'Finding a route…' : model.hintDirection ? 'Next step: ' + model.hintDirection : model.state.crates.some(c => cargoCorner(model.board, c)) ? 'Crate in a corner · Undo can help' : ''));
-    hud.panel(model.mode === 'won' ? 'Delivered!' : '', 'Island ' + (model.level + 1) + ' · ' + model.data.name + ' · ' + model.data.difficulty + ' · ' + model.moves + ' moves · ' + model.pushes + ' pushes · ' + (model.stars[model.level] ?? 0) + ' stars' + (model.usedHint ? ' · Hint used' : ''), player.type === 'ai' ? [] : [{ label: 'Next island', symbol: 'next', press: () => send('next') }]);
+    if (model.mode !== 'won') return hud.panel('');
+    const result = [
+      'Island ' + (model.level + 1), model.data.name, model.data.difficulty,
+      formatCount(model.moves, 'move'), formatCount(model.pushes, 'push', 'pushes'),
+      formatCount(model.stars[model.level] ?? 0, 'star')
+    ];
+    if (model.usedHint) result.push('Hint used');
+    hud.panel('Delivered!', result.join(' · '), player.type === 'ai' ? [] : [
+      { label: 'Next island', symbol: 'next', press: () => send('next') }
+    ]);
   };
 }

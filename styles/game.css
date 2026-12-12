@@ -266,7 +266,12 @@
   .game-stage[data-wide=true] .hud-top { grid-column:1/-1; }
   .game-stage[data-wide=true].has-inputs .play-area { grid-column:1; grid-row:2; }
   .game-stage[data-wide=true].has-inputs .hud-inputs { grid-column:2; grid-row:2; }
-  .game-stage[data-wide=true] .input-bank[data-bank=digits] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .game-stage[data-wide=true] .input-bank[data-bank=digits] {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-rows:repeat(5,minmax(44px,1fr));
+    height:min(100%,calc(5 * 52px + 4 * var(--space-xs)));
+  }
+  .game-stage[data-wide=true] .input-bank[data-bank=digits] .hud-button { min-height:44px; }
   .game-stage[data-wide=true] .input-bank[data-bank=cargo] { width:100%; }
   .game-stage[data-wide=true] .input-bank[data-bank=steer] { flex-direction:column; }
   .game-stage[data-wide=true][data-preset=arena] .hud { grid-template-columns:96px minmax(0,1fr) 80px; }

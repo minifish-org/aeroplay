@@ -1,5 +1,6 @@
 import { games, type GameEntry } from '../games/registry';
 import { dailyProgress, dailyTarget, localDay, watchDaily } from '../core/daily';
+import { formatCount } from '../core/hud';
 import { load, namespace } from '../core/storage';
 import { setTheme, themePreference, type Theme } from '../core/theme';
 
@@ -15,11 +16,11 @@ function personalRecord(id: GameEntry['id']) {
     }
     case 'pushball': {
       const wins = store.load<number>('wins', 0), matches = store.load<number>('matches', 0);
-      return { text: wins + (wins === 1 ? ' win' : ' wins') + ' · ' + matches + (matches === 1 ? ' match' : ' matches') };
+      return { text: formatCount(wins, 'win') + ' · ' + formatCount(matches, 'match', 'matches') };
     }
     case 'lightsout': {
       const run = store.load<{ level: number; moves: number } | null>('state-v2', null);
-      return { text: 'Puzzle ' + (run?.level ?? 1) + ' · ' + (run?.moves ?? 0) + (run?.moves === 1 ? ' move' : ' moves'), resume: !!run?.moves };
+      return { text: 'Puzzle ' + (run?.level ?? 1) + ' · ' + formatCount(run?.moves ?? 0, 'move'), resume: !!run?.moves };
     }
     case 'sudoku': {
       const time = store.load<number | null>('bestSeconds', null);
@@ -59,31 +60,46 @@ export function mountHub(root: HTMLElement) {
     <div class="hub-grid"></div>
   </main>`;
   document.title = 'AeroPlay';
-  const grid = root.querySelector<HTMLElement>('.hub-grid')!, last = load<string>('last-game', '');
+  const grid = root.querySelector<HTMLElement>('.hub-grid')!;
   const cards = games.map((entry, index) => {
     const card = document.createElement('button');
     card.className = 'hub-card';
     card.dataset.game = entry.id;
     card.style.setProperty('--accent', entry.accent);
-    const record = personalRecord(entry.id);
-    const recent = entry.id === last;
-    if (recent) card.dataset.last = 'true';
     card.innerHTML = `<span class="card-media">
         <img class="card-preview" alt="">
         <span class="card-edition" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>
-        ${recent ? '<span class="card-return">' + (record.resume ? 'Continue' : 'Last played') + '</span>' : ''}
+        <span class="card-return" hidden></span>
       </span>
       <span class="card-caption"><strong>${entry.name}</strong>
         <span class="card-record"></span>
         <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 16h19M16 6l10 10-10 10" stroke="currentColor" stroke-width="2.8" fill="none"/></svg>
       </span>
       <span class="card-goal"><i class="star"></i><span></span><b></b></span>`;
-    card.querySelector('.card-record')!.textContent = record.text;
     card.addEventListener('click', () => { location.hash = entry.id; });
     card.setAttribute('aria-keyshortcuts', String(index + 1));
     grid.append(card);
     return { id: entry.id, card, image: card.querySelector('img')!, goal: card.querySelector<HTMLElement>('.card-goal')! };
   });
+  function records(change?: StorageEvent) {
+    const key = change?.key;
+    const all = !key || key === 'aeroplay:last-game';
+    const source = !all && key.startsWith('aeroplay:') ? key.split(':')[1] : '';
+    const changed = source === 'game2048' ? '2048' : source;
+    const recent = load<string>('last-game', '');
+    for (const { id, card } of cards) {
+      if (!all && id !== changed) continue;
+      const record = personalRecord(id);
+      const badge = card.querySelector<HTMLElement>('.card-return')!;
+      if (recent === id) card.dataset.last = 'true';
+      else delete card.dataset.last;
+      badge.hidden = recent !== id;
+      badge.textContent = record.resume ? 'Continue' : 'Last played';
+      card.querySelector('.card-record')!.textContent = record.text;
+    }
+  }
+  records();
+  window.addEventListener('storage', records);
   const refresh = () => {
     const day = localDay(), week = Array<number>(7).fill(0);
     for (const { id, card, goal } of cards) {
@@ -97,7 +113,7 @@ export function mountHub(root: HTMLElement) {
     const completed = total >= dailyTarget;
     const summary = root.querySelector<HTMLElement>('.daily')!;
     summary.dataset.done = String(completed);
-    summary.querySelector('.daily-count')!.textContent = completed ? total + ' goals' : total + ' / ' + dailyTarget;
+    summary.querySelector('.daily-count')!.textContent = completed ? formatCount(total, 'goal') : total + ' / ' + dailyTarget;
     summary.querySelector('.daily-copy')!.textContent = total === games.length ? 'All 8 complete!' : completed ? 'Day complete!' : 'Finish any 3 goals';
     const strip = summary.querySelector('.week')!;
     strip.setAttribute('aria-label', week.filter(n => n >= dailyTarget).length + ' of the last 7 days complete');
@@ -105,7 +121,7 @@ export function mountHub(root: HTMLElement) {
       const slot = document.createElement('span');
       const date = new Date((day - 6 + i) * 86400000);
       slot.textContent = 'SMTWTFS'[date.getUTCDay()];
-      slot.title = date.toLocaleDateString('en', { timeZone: 'UTC', month: 'short', day: 'numeric' }) + ' · ' + earned + ' goals';
+      slot.title = date.toLocaleDateString('en', { timeZone: 'UTC', month: 'short', day: 'numeric' }) + ' · ' + formatCount(earned, 'goal');
       slot.classList.toggle('complete', earned >= dailyTarget);
       return slot;
     }));
@@ -143,5 +159,9 @@ export function mountHub(root: HTMLElement) {
     const status = root.querySelector('.offline-state')!;
     void navigator.serviceWorker.ready.then(() => { status.textContent = 'Offline ready'; });
   }
-  return () => { stop(); window.removeEventListener('keydown', keyboard); };
+  return () => {
+    stop();
+    window.removeEventListener('storage', records);
+    window.removeEventListener('keydown', keyboard);
+  };
 }

@@ -1,4 +1,4 @@
-import type { HUD } from '../../core/hud';
+import { formatCount, type HUD } from '../../core/hud';
 import type { SudokuModel } from './model';
 const time = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`;
 export function createSudokuHUD(hud: HUD, model: SudokuModel, human: (input: unknown) => void, utility: (input: unknown) => void, personal: () => boolean) {
@@ -15,7 +15,7 @@ export function createSudokuHUD(hud: HUD, model: SudokuModel, human: (input: unk
   return () => {
     const stats = model.summary();
     hud.stats({ Puzzle: stats.number + ' · ' + stats.difficulty, Time: time(stats.elapsedSeconds) });
-    hud.insight((81 - stats.filled) + ' empty · ' + stats.mistakes + (stats.mistakes === 1 ? ' error' : ' errors'));
+    hud.insight((81 - stats.filled) + ' empty · ' + formatCount(stats.mistakes, 'error'));
     fill.disabled = !personal() || model.mode !== 'playing';
     fill.hidden = !personal();
     const counts = Array(10).fill(0);
@@ -37,9 +37,11 @@ export function createSudokuHUD(hud: HUD, model: SudokuModel, human: (input: unk
     next.disabled = !personal();
     hud.label(hint, 'Hint ' + model.hints, 'Hint · ' + model.hints);
     digits.forEach(button => { button.disabled = !personal() || model.mode !== 'playing' || model.selected === null || model.givens.includes(model.selected); });
-    if (model.mode === 'won')
-      hud.panel('Puzzle solved', `${time(stats.elapsedSeconds)} · ${model.mistakes} mistakes${model.bestSeconds !== null ? ' · Best ' + time(model.bestSeconds) : ''}`, personal() ? [{ label: 'Next puzzle', symbol: 'next', press: () => utility('next') }] : []);
-    else if (model.mode === 'paused')
+    if (model.mode === 'won') {
+      const best = model.bestSeconds !== null ? ' · Best ' + time(model.bestSeconds) : '';
+      hud.panel('Puzzle solved', time(stats.elapsedSeconds) + ' · ' + formatCount(model.mistakes, 'mistake') + best,
+        personal() ? [{ label: 'Next puzzle', symbol: 'next', press: () => utility('next') }] : []);
+    } else if (model.mode === 'paused')
       hud.panel('Paused', '', personal() ? [{ label: 'Resume', press: () => utility('resume') }] : []);
     else
       hud.panel('');

@@ -102,8 +102,8 @@ export function createMatch3View(stage: Stage, model: Match3Model, cursor: () =>
     gem.position.set(x, y, gemHeight);
     stage.content.add(gem);
     const mark = new Group();
-    for (const [dx, dy, w, h] of [[0, .45, .90, .022], [0, -.45, .90, .022], [-.45, 0, .022, .90], [.45, 0, .022, .90]]) {
-      const edge = stage.box(jelly && w < .1 ? .042 : w, jelly && h < .1 ? .042 : h, .014, INK.paper, .002);
+    for (const [dx, dy, w, h] of [[0, .45, .95, .05], [0, -.45, .95, .05], [-.45, 0, .05, .95], [.45, 0, .05, .95]]) {
+      const edge = stage.box(w, h, .014, INK.paper, .002);
       edge.position.set(dx, dy, jelly ? .066 : .035);
       mark.add(edge);
     }
@@ -203,7 +203,11 @@ export function createMatch3View(stage: Stage, model: Match3Model, cursor: () =>
         cell.age = stage.reducedMotion ? 1 : Math.min(1, cell.age + Math.max(0, dt));
         cell.highlight = cell.from + (cell.to - cell.from) * ease(cell.age / .12);
         mark.visible = focused || rejected || selected || hinted || (clearing && clearProgress < burstAt);
-        mark.children.forEach(edge => { (edge as Mesh).material = stage.material(rejected ? INK.red : selected ? INK.yellow : focused ? (jelly ? 0x6821af : 0x40f7ed) : INK.paper); });
+        if (mark.visible) {
+          const ink = rejected ? INK.red : selected ? INK.yellow : focused ? (jelly ? 0x6821af : 0x40f7ed) : INK.paper;
+          const material = stage.material(ink);
+          mark.children.forEach(edge => { (edge as Mesh).material = material; });
+        }
         gem.visible = value >= 0;
         if (value >= 0) { gem.geometry = templates[value].geometry; gem.material = templates[value].material; }
         gem.position.set(x, y, gemHeight + .035 * cell.highlight);

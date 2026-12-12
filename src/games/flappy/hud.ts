@@ -1,4 +1,4 @@
-import type { HUD } from '../../core/hud';
+import { formatCount, type HUD } from '../../core/hud';
 import { FLIGHT, type FlappyModel } from './model';
 export function createFlappyHUD(hud: HUD, model: FlappyModel, human: (input: unknown) => void, utility: (input: unknown) => void, personal: () => boolean) {
   const pause = hud.button('pause', 'Pause', 'pause', () => utility('pause'));
@@ -10,12 +10,14 @@ export function createFlappyHUD(hud: HUD, model: FlappyModel, human: (input: unk
     restart.disabled = !personal();
     restart.hidden = model.mode !== 'paused';
     pause.hidden = !personal() || model.mode !== 'playing';
-    if (model.mode === 'over')
-      hud.panel(model.y - FLIGHT.radius < 0 ? 'Too high' : model.y + FLIGHT.radius > FLIGHT.ground ? 'Grounded' : 'Pipe hit', `${model.score} points · ${model.passed} gates · Best streak ${model.longest}`, personal() ? [
+    if (model.mode === 'over') {
+      const title = model.y - FLIGHT.radius < 0 ? 'Too high' : model.y + FLIGHT.radius > FLIGHT.ground ? 'Grounded' : 'Pipe hit';
+      const result = formatCount(model.score, 'point') + ' · ' + formatCount(model.passed, 'gate') + ' · Best streak ' + model.longest;
+      hud.panel(title, result, personal() ? [
         { label: 'Try again', symbol: 'play', press: () => human('flap') },
         ...(model.seed === null ? [] : [{ label: 'Same route', symbol: 'restart', press: () => human('replay') }])
       ] : []);
-    else if (model.mode === 'paused')
+    } else if (model.mode === 'paused')
       hud.panel('Paused', '', personal() ? [{ label: 'Resume', symbol: 'play', press: () => utility('resume') }] : []);
     else
       hud.panel('');

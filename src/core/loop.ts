@@ -119,6 +119,7 @@ export function mountRun(context: GameContext, options: RunOptions) {
   let menuPaused = false;
   hud.onMenuChange = open => {
     if (disposed) return;
+    if (open && !options.continuous && player.type === 'human') options.clearInput?.();
     if (open && model.mode === 'playing' && (options.continuous || player.type === 'ai')) {
       menuPaused = true;
       player.pause();

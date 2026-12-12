@@ -1,4 +1,4 @@
-import type { HUD } from '../../core/hud';
+import { formatCount, type HUD } from '../../core/hud';
 import { joystick } from '../../core/input';
 import { DASH_COOLDOWN, idleAction, normalizeAction, type Action, type PushballRun } from './model';
 export function pushballHUD(hud: HUD, model: PushballRun, start: () => void, pause: () => void, retry: () => void, available = () => true, direction = (x: number, y: number) => ({ x, y })) {
@@ -67,8 +67,16 @@ export function pushballHUD(hud: HUD, model: PushballRun, start: () => void, pau
       hud.label(dash, state.robots[0].cooldown > 0 ? remaining.toFixed(1) + 's' : 'Dash');
       retryButton.hidden = !opponentError || state.mode !== 'playing';
       hud.notice(error || opponentError || (state.mode === 'playing' && state.kickoff > 0 ? (state.goalSerial ? (state.lastScorer === 0 ? 'You scored!' : 'TAMEV scored') : 'Get ready') + ' · ' + Math.ceil(state.kickoff) : ''));
-      const title = loading ? 'Loading TAMEV…' : state.mode === 'ready' ? 'First to three' : state.mode === 'paused' ? 'Match paused' : state.mode === 'over' ? state.winner === 0 ? 'You win!' : 'TAMEV wins' : '';
-      hud.panel(title, state.mode === 'over' ? state.score[0] + '–' + state.score[1] + ' · ' + model.wins + ' wins / ' + model.matches + ' matches' : state.mode === 'ready' ? instructions : '', loading ? [] : state.mode === 'paused' ? [{ label: 'Continue match', press: pause }, { label: 'New match', symbol: 'restart', press: start }] : [{ label: state.mode === 'over' ? 'Play again' : error ? 'Retry loading' : 'Start match', symbol: 'play', press: start }]);
+      const title = loading ? 'Loading TAMEV…' : state.mode === 'ready' ? 'First to three'
+        : state.mode === 'paused' ? 'Match paused' : state.mode === 'over' ? state.winner === 0 ? 'You win!' : 'TAMEV wins' : '';
+      const detail = state.mode === 'over'
+        ? state.score.join('–') + ' · ' + formatCount(model.wins, 'win') + ' / ' + formatCount(model.matches, 'match', 'matches')
+        : state.mode === 'ready' ? instructions : '';
+      const startLabel = state.mode === 'over' ? 'Play again' : error ? 'Retry loading' : 'Start match';
+      hud.panel(title, detail, loading ? [] : state.mode === 'paused' ? [
+        { label: 'Continue match', press: pause },
+        { label: 'New match', symbol: 'restart', press: start }
+      ] : [{ label: startLabel, symbol: 'play', press: start }]);
       if (!hud.helpOpen)
         hud.element.querySelectorAll<HTMLButtonElement>('.hud-panel button').forEach(button => { button.disabled = loading || !graphics; });
     },

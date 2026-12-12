@@ -1,4 +1,4 @@
-import { assert, models, context, harness, launch, inspectLayout, viewports } from './verify-lib.mjs';
+import { assert, until, models, context, harness, launch, inspectLayout, viewports } from './verify-lib.mjs';
 
 const m = await models();
 const browser = await launch();
@@ -18,6 +18,7 @@ async function check(game, run) {
       await h.open('hub');
       await h.page.locator('input[value=' + theme + ']').check();
       await run(h);
+      assert.match(await h.page.locator('.hud-goal').textContent(), /Done/, game + ' earns the real daily goal');
       await inspectLayout(h, game, viewports[0]);
       await h.shot(game);
       h.clean();
@@ -64,13 +65,27 @@ try {
     assert.equal((await h.state()).mode, 'won');
     await h.button('Retry').click();
     assert.deepEqual((await h.state()).board, original.board);
-    const big = m.glightsout.lightsPuzzle(50);
+    let seed = 50;
+    const big = m.glightsout.lightsPuzzle(50, () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
     await h.open('lightsout', { 'aeroplay:lightsout:state-v2': { ...big, level: 50, initial: big.board, moves: 0, hintsUsed: 0 } });
     assert((await h.state()).size > 8);
     await h.button('Hint').click();
     await h.pick((await h.state()).hinted);
     await h.advance(400);
     assert.equal((await h.state()).moves, 1);
+    // A single hint may extinguish fewer lamps than today's remaining target.
+    // Count actual on-to-off changes while continuing the large board's solution.
+    let previous = await h.state(), extinguished = 0;
+    for (const tap of m.glightsout.solveLights(previous.board, previous.size)) {
+      await h.pick(tap);
+      const next = await h.state();
+      assert.equal(next.moves, previous.moves + 1);
+      extinguished += previous.board.filter((lit, i) => lit && !next.board[i]).length;
+      previous = next;
+      if (extinguished >= 12) break;
+    }
+    assert(extinguished >= 12, 'Projected mesh taps turn off at least twelve lamps');
+    await h.advance(400);
   });
   await check('flappy', async h => {
     await h.open('flappy');
@@ -98,6 +113,13 @@ try {
     await h.advance(50);
     assert.equal((await h.state()).streak, 1);
     assert.match(await h.page.locator('.hud-goal').textContent(), /Done|1\/3/);
+    await until(h.state, async s => {
+      assert.equal(s.mode, 'playing');
+      const next = s.pipes.find(p => p.x + 58 >= s.bird.x - 12);
+      const target = next ? next.gapY + next.gap / 2 : 240;
+      if (s.bird.y > target + 6 && s.bird.velocity > 0) await h.tapScene();
+      await h.advance(30);
+    }, s => s.passed >= 3, 400, 'Three gates on a resumed flight');
   });
   await check('sudoku', async h => {
     await h.open('sudoku');
@@ -134,6 +156,13 @@ try {
     assert.equal(restored.visual.digitTextures, 9, 'All 81 squares share the same nine digits');
     assert(restored.renderer.textures < 80, 'Pencil changes release superseded textures, observed ' + restored.renderer.textures);
     assert.equal(restored.renderer.textures, filled.renderer.textures, 'Undo and refill restores the original texture count');
+    // Fill the first row and continue until six distinct correct entries have been made.
+    const solution = m.gsudoku.sudokuPuzzle(start.number).solution;
+    const blanks = start.board.flatMap((value, i) => value ? [] : [i]);
+    for (const i of blanks.slice(0, Math.max(6, blanks.filter(cell => cell < 9).length))) {
+      await h.pick({ type: 'select', index: i });
+      await h.button(solution[i]).click();
+    }
     await h.pick({ type: 'select', index: start.board.findIndex(n => n > 0) });
     await h.advance(350);
   });
@@ -147,6 +176,7 @@ try {
     for (let i = 0; i < a.y; i++) await key('ArrowDown');
     await key('Enter');
     assert.deepEqual((await h.state()).selected, a);
+    assert.match(await h.page.locator('#game-selection').textContent(), /Selected/);
     await key(a.x === b.x ? 'ArrowDown' : 'ArrowRight');
     await key('Space');
     const saved = () => h.page.evaluate(() => JSON.parse(localStorage.getItem('aeroplay:match3:run')));
@@ -168,6 +198,19 @@ try {
     assert.equal(end.movePoints, end.score);
     assert(end.moveGems >= count);
     assert.equal((await saved()).cascade, undefined);
+    const pair = m.gmatch3.match3Moves(end.grid)[0];
+    await h.pick(pair.a);
+    await key(pair.a.x === pair.b.x ? 'ArrowDown' : 'ArrowRight');
+    assert.match(await h.page.locator('#game-selection').textContent(), new RegExp('Row ' + (pair.b.y + 1) + ', column ' + (pair.b.x + 1)));
+    await key('Enter');
+    assert.equal((await h.state()).moves, 2, 'Keyboard navigation starts at a tapped gem');
+    await h.advance(6000);
+    for (let turn = 0; turn < 20 && !(await h.page.locator('.hud-goal[data-done=true]').count()); turn++) {
+      const swap = m.gmatch3.match3Moves((await h.state()).grid)[0];
+      await h.pick(swap.a);
+      await h.pick(swap.b);
+      await h.advance(6000);
+    }
     await key('ArrowLeft');
     await h.advance(300);
   });
@@ -178,6 +221,13 @@ try {
     assert(route.length > 1);
     await h.pick(target);
     assert.equal((await h.state()).walk.length, route.length - 1);
+    const firstStep = (await h.state()).state;
+    await h.pick(start.state.crates[0]);
+    await h.advance(1000);
+    assert.match(await h.page.locator('.hud-notice').textContent(), /next to the crate/);
+    assert.deepEqual((await h.state()).state, firstStep, 'A distant crate stops walking without pushing');
+    await h.button('Undo').click();
+    await h.pick(target);
     await h.button('Undo').click();
     await h.advance(3000);
     assert.deepEqual((await h.state()).state, start.state, 'Undo cancels the rest of a walk');
@@ -199,6 +249,16 @@ try {
       await h.advance(450);
     }
     assert.equal((await h.state()).mode, 'won');
+    let pushes = (await h.state()).pushes;
+    while (pushes < 6) {
+      await h.button('Next island').click();
+      const island = await h.state();
+      for (const dir of m.gcargo.solveCargo(island.board, island.state).moves) await h.action(dir).click();
+      const solved = await h.state();
+      assert.equal(solved.mode, 'won');
+      assert(solved.pushes > 0);
+      pushes += solved.pushes;
+    }
   });
   await check('sky', async h => {
     await h.open('sky');
@@ -229,8 +289,19 @@ try {
     await h.open('pushball');
     await h.button('Start match').click();
     await h.page.waitForFunction(() => JSON.parse(window.render_game_to_text()).mode === 'playing', null, { timeout: 120000 });
-    await h.advance(1200);
+    await h.advance(1150);
     await h.page.locator('canvas').focus();
+    // A slightly off-center dash sends the ball just inside the left post.
+    await h.page.keyboard.down('ArrowRight');
+    await h.advance(50);
+    await h.page.keyboard.up('ArrowRight');
+    await h.page.keyboard.down('ArrowUp');
+    await h.advance(780);
+    await h.page.keyboard.press('Space');
+    await h.advance(1780);
+    await h.page.keyboard.up('ArrowUp');
+    assert.deepEqual((await h.state()).score, [1, 0]);
+    await h.advance(1800);
     await h.page.keyboard.down('ArrowRight');
     await h.advance(100);
     await h.page.keyboard.up('ArrowRight');

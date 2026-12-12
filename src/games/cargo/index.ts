@@ -9,6 +9,7 @@ export default function mount(context: GameContext) {
   stage.mount(hud.element, hud.playArea, 'island', 11, 10, 0x233f4b);
   const model = new CargoRun(store.load<CargoSave | null>('run', null), store.load('stars', {}));
   const view = new CargoView(stage), audio = new GameAudio('cargo');
+  let tapMessage = '', savedMoves = model.moves;
   let thinking = false, message = '', job: AbortController | null = null, lastKey = '', lastMoves = model.moves, lastPushes = model.pushes;
   let autoNext = 0, lastMode = model.mode;
   // An island delivered in this session hands the next generated one over by itself.
@@ -35,6 +36,7 @@ export default function mount(context: GameContext) {
   const refresh = cargoHUD(context, model, () => {
     if (thinking || player.type !== 'human')
       return;
+    tapMessage = '';
     model.cancelWalk();
     const state = model.planning();
     if (!state)
@@ -56,16 +58,23 @@ export default function mount(context: GameContext) {
       hud.onChange();
     } });
   });
-  function persist() { store.save('run', model.save()); store.save('stars', model.stars); }
+  function persist() {
+    store.save('run', model.save());
+    store.save('stars', model.stars);
+    savedMoves = model.moves;
+  }
   return mountRun(context, { model, audio,
     pick: (x, y) => {
       const cell = stage.pick(x, y);
       if (typeof cell !== 'number') return;
       if (!model.state.crates.includes(cell)) return cell;
-      return DIRECTIONS.find(d => neighbor(model.board, model.state.player, d.key) === cell)?.key;
+      return DIRECTIONS.find(d => neighbor(model.board, model.state.player, d.key) === cell)?.key ?? cell;
     },
-    clearInput: () => model.cancelWalk(),
-    accepted: () => { if (stage.reducedMotion && model.walk.length) model.step(model.walk.length); },
+    clearInput: () => { tapMessage = ''; model.cancelWalk(); },
+    accepted: () => {
+      tapMessage = '';
+      if (stage.reducedMotion && model.walk.length) model.step(model.walk.length);
+    },
     render: dt => { const key = model.planning() ? planningSignature(model.planning()!) : model.mode; if (lastKey && lastKey !== key && thinking) {
       job?.abort();
       thinking = false;
@@ -75,10 +84,21 @@ export default function mount(context: GameContext) {
         hud.credit('pushes');
         if (model.mode === 'won') hud.credit('island');
       }
-      if (model.moves > lastMoves && model.pushes === lastPushes) persist();
+      if (model.moves !== savedMoves) persist();
       audio.play(model.mode === 'won' ? 'win' : model.moves < lastMoves ? 'select' : model.pushes > lastPushes ? 'collect' : 'move');
       lastMoves = model.moves;
       lastPushes = model.pushes;
-    } view.render(model, dt); }, active: () => view.animating || !!model.walk.length, inspect: () => ({ visual: view.inspect() }), refresh: () => { refresh(thinking, message); autoAdvance(); }, persist, swipe: true,
-    keys: key => ({ ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', ArrowLeft: 'left', w: 'up', d: 'right', s: 'down', a: 'left', z: 'undo', Z: 'undo' } as Record<string, string>)[key], rejected: input => { if (typeof input !== 'number') { view.bump(input, model); audio.play('hit'); } }, dispose: () => { window.clearTimeout(autoNext); job?.abort(); } });
+    } view.render(model, dt); }, active: () => view.animating || !!model.walk.length, inspect: () => ({ visual: view.inspect() }), refresh: () => { refresh(thinking, tapMessage || message); autoAdvance(); }, persist, swipe: true,
+    keys: key => ({ ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', ArrowLeft: 'left', w: 'up', d: 'right', s: 'down', a: 'left', z: 'undo', Z: 'undo' } as Record<string, string>)[key],
+    rejected: input => {
+      tapMessage = '';
+      if (typeof input === 'number') {
+        if (input !== model.state.player) tapMessage = model.state.crates.includes(input)
+          ? 'Stand next to the crate to push it.' : 'No clear path to that tile.';
+      } else {
+        view.bump(input, model);
+        audio.play('hit');
+      }
+    },
+    dispose: () => { window.clearTimeout(autoNext); job?.abort(); } });
 }

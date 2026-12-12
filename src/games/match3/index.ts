@@ -64,7 +64,8 @@ export default function mount(context: GameContext) {
     keys: (key, repeat) => {
       if (player.type !== 'human' || model.mode !== 'playing' || model.phase !== 'playing') return;
       if (key === 'Escape' && model.selected) return { ...model.selected };
-      return cursor.key(key, repeat);
+      const anchor = model.selected ? model.selected.y * 8 + model.selected.x : -1;
+      return cursor.key(key, repeat, anchor);
     },
     active: () => model.mode === 'playing' && ['clearing', 'falling'].includes(model.phase) || view.active(), inspect: () => ({ visual: view.inspect() }),
     render: dt => { view.draw(dt); if (model.score > score) {
@@ -77,7 +78,7 @@ export default function mount(context: GameContext) {
     move = model.moves; cleared = model.moveGems;
     score = model.score; serial = model.serial; reshuffles = model.reshuffles;
     },
-    refresh: () => { updateHUD(); persist(); }, persist,
+    refresh: () => { updateHUD(focus()); persist(); }, persist,
     pick: (x, y) => stage.pick(x, y) });
   return () => {
     dispose();

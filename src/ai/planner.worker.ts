@@ -1,4 +1,4 @@
-import { FIELD, MOVE_SPEED, ballWallNormal, confineRobot, createMatch, idleAction, normalizeAction, stepMatch, type Action, type MatchState, type Side } from '../games/pushball/model';
+import { BALL_RADIUS, FIELD, MOVE_SPEED, ROBOT_RADIUS, ballWallNormal, confineRobot, createMatch, idleAction, normalizeAction, stepMatch, type Action, type MatchState, type Side } from '../games/pushball/model';
 import { FLIGHT, predictFlight } from '../games/flappy/model';
 import { applyToggle, solveLights } from '../games/lightsout/model';
 import { preview2048Move } from '../games/2048/model';
@@ -256,7 +256,7 @@ type PushballState = Extract<PlanningState, {
 type Strategy = 'Intercept' | 'Left flank' | 'Right flank' | 'Defend' | 'Dash shot' | 'Wall release';
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
 const INTERVAL = 0.14;
-const LEAD = 0.16;
+const MIN_LEAD = 0.16;
 function steer(state: MatchState, side: Side, strategy: Strategy): Action {
   const body = state.robots[side], ball = state.ball;
   const attack = side === 0 ? -1 : 1;
@@ -283,8 +283,9 @@ function steer(state: MatchState, side: Side, strategy: Strategy): Action {
   }
   const rx = body.x - bx, ry = body.y - by, distance = Math.hypot(rx, ry);
   const behind = -(rx * nx + ry * ny) / Math.max(distance, 0.001);
+  const linedUp = behind > 0.82;
   let tx = bx - nx * 1.4, ty = by - ny * 1.4;
-  if (behind > 0.82 && distance < 1.9) {
+  if (linedUp && distance < 1.9) {
     tx = bx + nx * 3;
     ty = by + ny * 3;
   }
@@ -295,7 +296,11 @@ function steer(state: MatchState, side: Side, strategy: Strategy): Action {
     ty = Math.abs(rx) < 1.5 ? by + attack * 0.6 : by - attack * 1.5;
   }
   else if (strategy === 'Left flank' || strategy === 'Right flank') {
-    tx += strategy === 'Left flank' ? -0.8 : 0.8;
+    // Once behind the ball, aim halfway from center to the post. A wide
+    // approach all the way to contact sends even an open shot into the wall.
+    const halfMouth = FIELD.goalWidth / 2 - BALL_RADIUS;
+    const offset = linedUp ? Math.min(0.8, (ROBOT_RADIUS + BALL_RADIUS) * halfMouth / (2 * length)) : 0.8;
+    tx += strategy === 'Left flank' ? -offset : offset;
   }
   if (strategy === 'Defend' && ball.y * attack > -3) {
     tx = clamp(bx * 0.65, 2.5);
@@ -317,6 +322,9 @@ function coast(state: MatchState, side: Side, action: Action, other: Action, dur
 }
 /** Generate alternatives only. The resident TAMEV model, not this planner, selects a plan. */
 export function createPushballPlans(source: PushballState): InputPlan[] {
+  // Allow one more poll for delivery. Keep forecasts short enough to respond
+  // to an opponent's change of direction, even after a long loading stall.
+  const lead = Math.min(.6, Math.max(MIN_LEAD, (source.decisionDelay ?? 0) + .02));
   const side = source.side, opponent: Side = side === 0 ? 1 : 0;
   const otherBody = source.snapshot.robots[opponent];
   // Future opponent inputs are unknown. Forecast only their current visible velocity.
@@ -325,7 +333,7 @@ export function createPushballPlans(source: PushballState): InputPlan[] {
   const attack = side === 0 ? -1 : 1, ball = source.snapshot.ball;
   // A visible ball already in the own half, or forecast to enter it, warrants defense.
   if (ball.y * attack < -3
-    || ball.vy * attack < -0.5 && (ball.y + ball.vy * (LEAD + INTERVAL * 4)) * attack < -3)
+    || ball.vy * attack < -0.5 && (ball.y + ball.vy * (lead + INTERVAL * 4)) * attack < -3)
     strategies.push('Defend');
   strategies.push('Dash shot');
   if (ballWallNormal(source.snapshot.ball))
@@ -348,16 +356,16 @@ export function createPushballPlans(source: PushballState): InputPlan[] {
         state.ball.x - source.snapshot.ball.x,
         state.ball.y - source.snapshot.ball.y));
     };
-    const held = Math.max(0, Math.min(LEAD, source.controlUntil - state.elapsed));
+    const held = Math.max(0, Math.min(lead, source.controlUntil - state.elapsed));
     if (held)
       coast(state, side, { ...source.control, dash: false }, other, held, visit);
-    coast(state, side, idleAction(), other, LEAD - held, visit);
+    coast(state, side, idleAction(), other, lead - held, visit);
     if (state.goalSerial > 0) {
       // A goal during the inference lead is not a planning failure. The model
       // can choose a bounded ordinary stop, and the real goal epoch cancels it.
       return [{ label: 'Wait for goal: ball is forecast to cross the line; stop and allow the score. 1 control.',
           steps: [{ input: idleAction(), expected: planningSignature(source),
-              at: source.snapshot.elapsed, until: source.snapshot.elapsed + LEAD,
+              at: source.snapshot.elapsed, until: source.snapshot.elapsed + MIN_LEAD,
               pushball: { robot: { ...source.snapshot.robots[side] }, ball: { ...source.snapshot.ball },
                 opponent: { ...source.snapshot.robots[opponent] } } }] }];
     }

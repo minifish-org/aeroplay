@@ -57,6 +57,12 @@ try {
   };
   await writeFile('public/character.svg', '<svg><circle r="10"/></svg>');
   const initial = await generate();
+  await writeFile('public/.DS_Store', 'Local folder metadata');
+  await mkdir('public/art');
+  await writeFile('public/art/._character.svg', 'Local resource fork');
+  assert.equal(await generate(), initial, 'Finder metadata cannot change the cache version or precache list');
+  assert.equal(await readFile('dist/character.svg', 'utf8'), '<svg><circle r="10"/></svg>');
+  assert(!(await readdir('dist', { recursive: true })).some(file => /(^|\/)(\.DS_Store$|\._)/.test(file)), 'No Finder metadata in the build');
   await writeFile('public/character.svg', '<svg><circle r="20"/></svg>');
   const artwork = await generate();
   assert.notEqual(initial, artwork, 'Artwork-only updates change cache version');
@@ -82,6 +88,7 @@ console.log('PASS shared styles, exactly8 directories, one renderer and onlyThre
 
 const dist = resolve('dist'), sw = await readFile(join(dist, 'service-worker.js'), 'utf8'), cacheName = sw.match(/const CACHE = ['"]([^'"]+)/)[1];
 const assets = JSON.parse(sw.match(/const ASSETS = (\[[\s\S]*?\]);/)[1]);
+assert(!assets.some(file => /\/(\.DS_Store$|\._)/.test(file)), 'Only portable public resources are precached');
 assert.match(await readFile(join(dist, '_headers'), 'utf8'), /^\/\n\s+Cache-Control: [^\n]*no-transform/m, 'Published HTML opts out of injected external scripts');
 assert(!assets.includes('/_headers') && !assets.includes('/_redirects'), 'Unserved deployment configuration is excluded from offline resources');
 assert(assets.includes('/')); assert(assets.includes('/models/tamev-nano/model_int8.onnx')); assert(assets.some(file => file.endsWith('.wasm'))); assert(assets.some(file => file.includes('planner.worker')));

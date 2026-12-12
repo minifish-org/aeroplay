@@ -48,6 +48,7 @@ export type PlanningState = Base & ({
   snapshot: Observation;
   control: Action;
   controlUntil: number;
+  decisionDelay?: number;
 });
 export type PlannedInput = {
   input: unknown;
@@ -390,6 +391,7 @@ export class Player {
   private plan: PlannedInput[] = [];
   private nextPlan: PlannedInput[] = [];
   private nextInputAt = 0;
+  private pushballDelay = 0;
   private readonly visibility = () => {
     if (document.hidden) {
       this.cancel();
@@ -539,7 +541,8 @@ export class Player {
           if (this.deliver(this.controller, this.plan[0].input)) {
             ++this.decisions;
             this.plan.shift();
-            this.nextInputAt = Date.now() + 80;
+            // Let a watched cross settle before the next one flips overlapping lamps.
+            this.nextInputAt = Date.now() + (game.game === 'lightsout' ? 360 : 80);
           }
           else {
             ++this.discarded;
@@ -566,7 +569,9 @@ export class Player {
     this.pending = controller;
     this.lastKey = observation.key;
     try {
-      const choice = await this.controller.choose({ ...observation, planning: state ? structuredClone(state) : undefined, ahead: prefetch ? [...this.plan] : [] }, controller.signal);
+      const planning = state ? structuredClone(state) : undefined;
+      if (planning?.game === 'pushball') planning.decisionDelay = this.pushballDelay;
+      const choice = await this.controller.choose({ ...observation, planning, ahead: prefetch ? [...this.plan] : [] }, controller.signal);
       if (this.disposed || controller.signal.aborted || generation !== this.generation)
         return;
       if (this.status !== 'playing' || document.hidden || game.isFinished() || game.isPaused()) {
@@ -575,6 +580,12 @@ export class Player {
       }
       if (choice && typeof choice !== 'string') {
         const current = game.planning?.();
+        if (current?.game === 'pushball' && state?.game === 'pushball' && current.epoch === state.epoch) {
+          // Measure simulation time, including both workers and frame scheduling.
+          // Only the next forecast changes. This reply still has its original guards.
+          const delay = current.snapshot.elapsed - state.snapshot.elapsed;
+          this.pushballDelay = Math.max(delay, this.pushballDelay * .85);
+        }
         if (!current || !choice.steps.length || inspectPlannedInput(current, choice.steps[0]) === 'invalid') {
           ++this.discarded;
           return;

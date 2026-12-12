@@ -1,4 +1,4 @@
-import { assert, bundle, models, launch, context, harness, mechanics, fullMatch } from './verify-lib.mjs';
+import { assert, base, bundle, models, launch, context, harness, mechanics, fullMatch } from './verify-lib.mjs';
 import vm from 'node:vm';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -26,11 +26,11 @@ vm.createContext(env); vm.runInContext(source, env); const { Player, HumanPlayer
 const flush = async () => {
   for (let i = 0;i < 12;i++)await Promise.resolve();
 };
-function fixture(ai = true, planned = false) {
+function fixture(ai = true, planned = false, game = 'fixture') {
   const replies = [], calls = [], state = { revision: 0, value: 0, paused: false, finished: false, pauses: 0 };
   const controller = ai ? { type: 'ai', choose: (observation, signal) => new Promise((resolve, reject) => replies.push({ observation, signal, resolve, reject })) } : new HumanPlayer();
   const player = new Player(controller), port = player.connect({
-    game: 'fixture', planning: planned ? () => ({ game: 'lightsout', epoch: 'fixture', board: [state.value], size: 5 }) : undefined,
+    game, planning: planned ? () => ({ game: 'lightsout', epoch: 'fixture', board: [state.value], size: 5 }) : undefined,
     observe: () => ({ key: String(state.revision), context: 'Visible value', question: 'Choose a control', choices: { go: 'Increase' }, inputs: { go: { amount: 1 } } }), isCurrent: key => key === String(state.revision),
     apply: input => {
       if (state.paused || state.finished) return false;
@@ -135,6 +135,18 @@ function fixture(ai = true, planned = false) {
   await flush();
   assert.equal(paced.state.value, 2);
   paced.player.dispose();
+  const lamps = fixture(true, true, 'lightsout');
+  lamps.replies[0].resolve({ label: 'Show both crosses', steps: [0, 1].map(value => ({ input: { amount: 1 }, expected: expected(value) })) });
+  await flush();
+  void lamps.player.tick();
+  assert.equal(lamps.state.value, 1);
+  now += 300;
+  void lamps.player.tick();
+  assert.equal(lamps.state.value, 1, 'A watched cross remains visible while the lamps settle');
+  now += 60;
+  void lamps.player.tick();
+  assert.equal(lamps.state.value, 2, 'The next cross follows the longest lamp animation');
+  lamps.player.dispose();
   for (const reason of ['divergent', 'takeover']) {
     const f = fixture(true, true);
     f.replies[0].resolve({ label: 'One ordinary control', steps: [{ input: { amount: 1 }, expected: expected(0) }] });
@@ -288,6 +300,53 @@ for (const p of [pipe, { ...pipe, x: 124 }]) {
 } const originalPipe = structuredClone(pipe); m.gflappy.planFlight(160, 120, [pipe], 0); assert.deepEqual(pipe, originalPipe); assert.equal(m.gflappy.flightCollision(440, []), false); assert.equal(m.gflappy.flightCollision(441, []), true);
 const pb = fixtures.at(-1), matchState = m.gpushball.createMatch(); matchState.mode = 'playing'; matchState.kickoff = 0; const snap = () => ({ ...pb, snapshot: m.gpushball.observeMatch(matchState) }), plans = planner.createPushballPlans(snap()); assert.deepEqual(plans.map(plan => plan.label.split(':')[0]), ['Intercept', 'Left flank', 'Right flank', 'Dash shot'], 'Central attacking state excludes the ineligible defensive hold'); assert(plans.every(plan => plan.steps.length <= 4 && plan.steps.every(step => Math.hypot(step.input.x, step.input.y) <= 1.00001)));
 const first = plans[0].steps[0], exact = snap(); exact.snapshot.elapsed = first.at; Object.assign(exact.snapshot.robots[1], first.pushball.robot); Object.assign(exact.snapshot.robots[0], first.pushball.opponent); exact.snapshot.ball = { ...first.pushball.ball }; assert.equal(inspectPlannedInput(snap(), first), 'wait'); assert.equal(inspectPlannedInput(exact, first), 'ready'); assert.equal(inspectPlannedInput({ ...exact, epoch: 'next-goal' }, first), 'invalid'); exact.snapshot.ball.x += 4; assert.equal(inspectPlannedInput(exact, first), 'invalid'); exact.snapshot.ball = { ...first.pushball.ball }; exact.snapshot.elapsed = first.until + .001; assert.equal(inspectPlannedInput(exact, first), 'invalid');
+{
+  // Reproduce an overloaded offline browser. An expired reply must never move
+  // the robot, but it can tell the next forecast how far the game clock advanced.
+  const replies = [], applied = [], requests = [];
+  const slow = new Player({
+    type: 'ai',
+    choose({ planning }) {
+      const plan = planner.createPushballPlans(planning)[0];
+      requests.push(plan);
+      return new Promise(resolve => replies.push(() => resolve(plan)));
+    }
+  });
+  const run = new m.gpushball.PushballRun();
+  run.start();
+  run.state.kickoff = 0;
+  slow.connect({
+    game: 'pushball', planning: () => run.planning(1),
+    observe: () => ({ key: String(run.state.elapsed), context: '', question: '', choices: {}, inputs: {} }),
+    apply(action) { applied.push(action); return run.act(1, action); },
+    start() {}, pause() {}, resume() {}, isFinished: () => false, isPaused: () => false
+  });
+  slow.start();
+  const advance = seconds => {
+    for (let i = 0; i < Math.round(seconds * 120); i++) run.step(1 / 120);
+  };
+  advance(.4);
+  replies.shift()();
+  await flush();
+  assert.equal(slow.discarded, 1);
+  assert.equal(applied.length, 0, 'The first plan missed its original deadline');
+  const atRequest = run.state.elapsed;
+  const pending = slow.tick();
+  const fresh = requests[1].steps[0];
+  assert(fresh.at >= atRequest + .4 - 1e-6, 'The next forecast covers the measured delay');
+  assert(Math.abs(fresh.until - fresh.at - .12) < 1e-6, 'The input window stays at 120 ms');
+  advance(.4);
+  replies.shift()();
+  await pending;
+  assert.equal(applied.length, 0);
+  advance(.05);
+  await slow.tick();
+  assert.equal(applied.length, 1, 'A fresh guarded input works under sustained slow inference');
+  assert(run.state.robots[1].y === -5.5, 'Only the normal physics step moves a robot');
+  advance(.05);
+  assert(run.state.robots[1].y > -5.5);
+  slow.dispose();
+}
 matchState.score[1] = 2; matchState.ball = { x: 0, y: 9.3, vx: 0, vy: 8 }; const stop = planner.createPushballPlans(snap()); assert.equal(stop.length, 1); assert.deepEqual(stop[0].steps[0].input, m.gpushball.idleAction()); assert.equal(inspectPlannedInput(snap(), stop[0].steps[0]), 'ready');
 for (const side of [0, 1]) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
   const p = m.gpushball, radius = p.FIELD.cornerRadius, cx = p.FIELD.width / 2 - radius, cy = p.FIELD.length / 2 - radius, ballOrbit = radius - p.BALL_RADIUS, robotOrbit = radius - p.ROBOT_RADIUS;
@@ -384,7 +443,50 @@ function verifyCapturedChoice(name, source, chosen) {
 }
 // End captured Pushball regression helpers.
 for (const { name, source } of capturedStates()) verifyCapturedPlans(name, source);
+// A lateral approach to an unguarded goal must line up before striking the ball.
+for (const side of [0, 1]) for (const flank of ['Left flank', 'Right flank']) {
+  const p = m.gpushball, state = p.createMatch();
+  state.robots[1 - side].x = 4;
+  const source = { game: 'pushball', epoch: 'open', side, snapshot: p.observeMatch(state), control: p.idleAction(), controlUntil: 0 };
+  for (let turn = 0; turn < 2; turn++) {
+    const route = planner.createPushballPlans(source).find(plan => plan.label.startsWith(flank + ':'));
+    assert(route, flank + ' remains an ordinary option for TAMEV');
+    const result = replayCaptured(source, route);
+    source.snapshot = p.observeMatch(result.state);
+    source.control = route.steps.at(-1).input;
+    source.controlUntil = source.snapshot.elapsed + p.CONTROL_LIFETIME - .14;
+  }
+  const { ball } = source.snapshot, attack = side ? 1 : -1;
+  assert(ball.vy * attack > 0, 'The flank makes contact in the attacking direction');
+  const goalY = attack * (p.FIELD.length / 2 + p.BALL_RADIUS);
+  const crossing = ball.x + (goalY - ball.y) * ball.vx / ball.vy;
+  assert(Math.abs(crossing) < p.FIELD.goalWidth / 2 - p.BALL_RADIUS, flank + ' projects inside the open mouth, x=' + crossing);
+  assert(crossing * (flank === 'Left flank' ? 1 : -1) > 0, 'The two flank approaches retain opposite angles');
+}
 console.log('PASS player authority, clock independence, bounds, failure/retry, abort/stale replies, plan pacing, ownership and all8 immutable guarded planners');
+
+async function checkWorkerRecovery(ctx, h) {
+  await h.open('lightsout');
+  const workerRoute = /\/(?:src\/ai\/planner\.worker\.ts|assets\/planner\.worker-[\w-]+\.js)(?:\?|$)/;
+  let intercepted = false;
+  await ctx.route(workerRoute, route => {
+    intercepted = true;
+    return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'self.close();' });
+  });
+  await h.button('Watch TAMEV').click();
+  await h.page.waitForFunction(() => !!JSON.parse(window.render_game_to_text()).player.error, null, { timeout: 12000 });
+  assert(intercepted, 'The test stopped the real planner worker');
+  const failed = await h.state();
+  assert.match(failed.player.error, /timed out|stopped/i);
+  assert.equal(failed.player.decisions, 0);
+  await h.page.waitForTimeout(300);
+  assert.equal((await h.state()).player.decisions, 0, 'A failed worker does not spin or invent inputs');
+  await ctx.unroute(workerRoute);
+  await h.action('ai-retry').click();
+  await h.page.waitForFunction(() => JSON.parse(window.render_game_to_text()).mode === 'won', null, { timeout: 30000 });
+  assert.equal((await h.state()).player.error, '');
+  assert((await h.state()).player.decisions > 0, 'Native Retry AI restarts genuine worker planning');
+}
 
 const browser = await launch();
 try {
@@ -402,7 +504,24 @@ try {
   await coldRun.page.waitForFunction(() => JSON.parse(window.render_game_to_text()).ai.info?.initializations === 1 && JSON.parse(window.render_game_to_text()).distance > 0, null, { timeout: 120000 });
   await coldRun.action('ai-pause').click();
   coldRun.clean(); await cold.close();
-  const ctx = await context(browser, { audit: true }), h = await harness(ctx), requests = [];
+  // The runtime probes below import the exact unbundled modules used by this page.
+  const development = process.env.TEST_DEVELOPMENT_URL ?? base;
+  const production = process.env.TEST_PRODUCTION_URL ?? base;
+  if (production !== development) {
+    const built = await context(browser), preview = await harness(built, production);
+    try {
+      await preview.open('lightsout');
+      await preview.button('Watch TAMEV').click();
+      await preview.page.waitForFunction(() => JSON.parse(window.render_game_to_text()).mode === 'won', null, { timeout: 120000 });
+      await checkWorkerRecovery(built, preview);
+      assert.equal((await preview.state()).ai.info.initializations, 1, 'Retry reuses the production model');
+      preview.clean();
+      console.log('PASS production Watch, stopped planner, genuine retry and resident model reuse');
+    } finally {
+      await built.close();
+    }
+  }
+  const ctx = await context(browser, { audit: true }), h = await harness(ctx, development), requests = [];
   h.page.on('request', r => requests.push(r.url()));
   await ctx.addInitScript(() => {
     window.__modelDecisionCalls = 0;
@@ -484,21 +603,7 @@ try {
   await h.button('Next run').click();
   await h.page.waitForFunction(() => JSON.parse(window.render_game_to_text()).player.type === 'ai' && JSON.parse(window.render_game_to_text()).mode === 'playing');
   assert.equal((await h.state()).score, 0, 'Next run starts a fresh flight instead of restoring the prior AI terminal save');
-  await h.open('lightsout');
-  const workerRoute = /\/src\/ai\/planner\.worker\.ts(?:\?|$)/;
-  await ctx.route(workerRoute, route => route.fulfill({ status: 200, contentType: 'text/javascript', body: 'self.close();' }));
-  await h.button('Watch TAMEV').click();
-  await h.page.waitForFunction(() => !!JSON.parse(window.render_game_to_text()).player.error, null, { timeout: 12000 });
-  const failed = await h.state();
-  assert.match(failed.player.error, /timed out|stopped/i);
-  assert.equal(failed.player.decisions, 0);
-  await h.page.waitForTimeout(300);
-  assert.equal((await h.state()).player.decisions, 0, 'A failed worker does not spin or invent inputs');
-  await ctx.unroute(workerRoute);
-  await h.action('ai-retry').click();
-  await h.page.waitForFunction(() => JSON.parse(window.render_game_to_text()).mode === 'won', null, { timeout: 30000 });
-  assert.equal((await h.state()).player.error, '');
-  assert((await h.state()).player.decisions > 0, 'Native Retry AI restarts genuine worker planning');
+  await checkWorkerRecovery(ctx, h);
   await h.open('hub');
   const playerURLs=[...new Set(requests.filter(url=>/\/src\/ai\/player\.ts(?:\?|$)/.test(url)))];
   assert.equal(playerURLs.length,1,'Runtime probe imports the exact module instance used by this stable page');

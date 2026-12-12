@@ -32,11 +32,15 @@ export function dailyProgress(game: Game, day = localDay()) {
   const goal = dailyGoal(game, day);
   const stored = load<Stamp | null>(key(game), null);
   const current = stored?.day === day;
-  const count = current && Number.isInteger(stored.count) ? Math.max(0, Math.min(goal.target, stored.count)) : 0;
-  const completed = Array.isArray(stored?.completed)
-    ? stored.completed.filter(d => Number.isInteger(d) && d >= day - 6 && d <= day) : [];
-  const cells = current && Array.isArray(stored.cells) ? stored.cells.slice(0, goal.target) : [];
-  return { day, ...goal, count, completed, cells, done: count === goal.target };
+  let count = current && Number.isInteger(stored.count) ? Math.max(0, Math.min(goal.target, stored.count)) : 0;
+  const completed = new Set<number>();
+  if (Array.isArray(stored?.completed)) for (const stamp of stored.completed)
+    if (Number.isInteger(stamp) && stamp >= day - 6 && stamp <= day) completed.add(stamp);
+  if (completed.has(day)) count = goal.target;
+  if (count === goal.target) completed.add(day);
+  const cells = current && Array.isArray(stored.cells)
+    ? stored.cells.filter(cell => typeof cell === 'string').slice(0, goal.target) : [];
+  return { day, ...goal, count, completed: [...completed], cells, done: count === goal.target };
 }
 export type DailyProgress = ReturnType<typeof dailyProgress>;
 

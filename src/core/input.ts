@@ -32,6 +32,10 @@ export function bindInput(host: HTMLElement, keyInput: (key: string, repeat: boo
       return;
     if (event.target instanceof Element && event.target.closest('button,summary') && [' ', 'Enter'].includes(event.key))
       return;
+    if (event.key.startsWith('Arrow')) {
+      host.querySelector('canvas')?.focus({ preventScroll: true });
+      event.preventDefault();
+    }
     const value = keyInput(event.key, event.repeat);
     if (value === undefined)
       return;
@@ -81,16 +85,18 @@ export function boardCursor(size: () => number, changed: () => void) {
     cell = next;
     changed();
   }
-  function key(key: string, repeat: boolean) {
+  function key(key: string, repeat: boolean, anchor = -1) {
     const side = size();
     if (key === ' ' || key === 'Enter') return !repeat && cell >= 0 ? cell : undefined;
     if (key === 'Escape') set(-1);
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) return;
-    if (cell < 0) set(0);
-    else if (key === 'ArrowLeft' && cell % side) set(cell - 1);
-    else if (key === 'ArrowRight' && cell % side < side - 1) set(cell + 1);
-    else if (key === 'ArrowUp' && cell >= side) set(cell - side);
-    else if (key === 'ArrowDown' && cell < side * (side - 1)) set(cell + side);
+    const from = cell < 0 ? anchor : cell;
+    if (from < 0) set(0);
+    else if (key === 'ArrowLeft' && from % side) set(from - 1);
+    else if (key === 'ArrowRight' && from % side < side - 1) set(from + 1);
+    else if (key === 'ArrowUp' && from >= side) set(from - side);
+    else if (key === 'ArrowDown' && from < side * (side - 1)) set(from + side);
+    else set(from);
     return undefined;
   }
   return { key, set, get cell() { return cell; } };

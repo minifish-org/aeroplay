@@ -1,3 +1,4 @@
+import { formatCount } from '../../core/hud';
 import type { GameContext } from '../../core/loop';
 import type { MergeModel } from './model';
 export function createHUD({ hud, player }: GameContext, model: MergeModel) {
@@ -35,7 +36,7 @@ export function createHUD({ hud, player }: GameContext, model: MergeModel) {
     redo.hidden = player.type === 'ai' || model.mode === 'over';
     undo.hidden = restart.hidden = model.mode === 'over';
     if (model.mode === 'over')
-      hud.panel('No moves left', model.score + ' points · ' + s.highest + ' best tile', player.type === 'ai' ? [] : [
+      hud.panel('No moves left', formatCount(model.score, 'point') + ' · ' + s.highest + ' best tile', player.type === 'ai' ? [] : [
         ...(s.undoCount ? [{ label: 'Undo', symbol: 'undo', press: () => submit('undo') }] : []),
         { label: 'New game', symbol: 'restart', press: () => submit('restart') }
       ]);
