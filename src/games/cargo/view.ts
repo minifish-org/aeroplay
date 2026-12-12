@@ -33,6 +33,7 @@ export class CargoView {
   private docks: Dock[] = [];
   private barriers = new Map<number, Group>();
   private hint = new Group();
+  private steps = new Map<number, Mesh>();
   private crane = new Group();
   private boat = new Group();
   private result = new Group();
@@ -107,6 +108,7 @@ export class CargoView {
     this.crates = [];
     this.docks = [];
     this.barriers.clear();
+    this.steps.clear();
     this.level = model.level;
     this.state = null;
     const { width, height, floor, goals } = model.board;
@@ -121,7 +123,7 @@ export class CargoView {
       const walkable = floor.includes(cell);
       const edge = Math.abs(x) === (width - 1) / 2 || Math.abs(z) === (height - 1) / 2;
       if (walkable && !edge) {
-        this.box(.973, .035, .973, cell % 5 ? INK.paper : 0xdfd1b3, this.world, x, .0175, z, 'paper');
+        this.box(.973, .035, .973, cell % 5 ? INK.paper : 0xdfd1b3, this.world, x, .0175, z, 'paper').userData.input = cell;
       } else {
         const anchor = new Group(), barrier = new Group();
         anchor.position.set(x, 0, z);
@@ -129,7 +131,7 @@ export class CargoView {
         this.world.add(anchor);
         this.barriers.set(cell, barrier);
         if (walkable) {
-          this.box(.973, .035, .973, cell % 5 ? INK.paper : 0xdfd1b3, barrier, 0, .0175, 0, 'paper');
+          this.box(.973, .035, .973, cell % 5 ? INK.paper : 0xdfd1b3, barrier, 0, .0175, 0, 'paper').userData.input = cell;
         } else if (this.jelly) {
           const color = cell % 2 ? 0x907de7 : 0x7463d5;
           const wall = this.stage.box(.965, .43, .965, color, .15);
@@ -140,6 +142,11 @@ export class CargoView {
           this.box(.965, .35, .965, INK.black, barrier, 0, .21);
           this.box(.91, .035, .91, 0x454944, barrier, 0, .402);
         }
+      }
+      if (walkable) {
+        const step = this.cylinder(.075, .034, INK.blue, this.world, x, .065, z);
+        this.steps.set(cell, step);
+        step.visible = false;
       }
       if (goals.includes(cell)) {
         const brackets: Mesh[] = [];
@@ -299,6 +306,7 @@ export class CargoView {
     let receipt = false;
     model.state.crates.forEach((cell, index) => {
       const parcel = this.crates[index];
+      parcel.body.userData.input = cell;
       parcel.toX = this.x(cell, model);
       parcel.toZ = this.z(cell, model);
       parcel.fromX = transition ? this.x(this.cells[index], model) : parcel.toX;
@@ -379,6 +387,14 @@ export class CargoView {
     });
     this.result.visible = model.mode === 'won';
     this.result.position.y = model.mode === 'won' ? Math.sin(receipt * Math.PI) * .025 : 0;
+    this.steps.forEach(step => { step.visible = false; });
+    let cell = model.state.player;
+    for (const direction of model.walk) {
+      const [dx, dz] = directions[direction];
+      cell += dx + dz * model.board.width;
+      const step = this.steps.get(cell);
+      if (step) step.visible = true;
+    }
     this.hint.visible = !!model.hintDirection;
     if (model.hintDirection) {
       const d = directions[model.hintDirection];

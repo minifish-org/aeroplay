@@ -165,6 +165,35 @@ try {
     await key('ArrowLeft');
     await h.advance(300);
   });
+  await check('cargo', async h => {
+    await h.open('cargo');
+    const start = await h.state(), board = start.board;
+    const [target, route] = [...m.gcargo.walkingRoutes(board, start.state)].sort((a, b) => b[1].length - a[1].length)[0];
+    assert(route.length > 1);
+    await h.pick(target);
+    assert.equal((await h.state()).walk.length, route.length - 1);
+    await h.button('Undo').click();
+    await h.advance(3000);
+    assert.deepEqual((await h.state()).state, start.state, 'Undo cancels the rest of a walk');
+    await h.pick(target);
+    await h.advance(route.length * 300);
+    const end = await h.state();
+    assert.equal(end.moves, route.length);
+    assert.equal(end.state.player, target);
+    assert.deepEqual(end.state.crates, start.state.crates);
+    await h.page.reload();
+    await h.page.waitForFunction(() => window.render_game_to_text);
+    assert.equal((await h.state()).state.player, target);
+    await h.action('restart').click();
+    const solution = m.gcargo.solveCargo(board, start.state);
+    for (const dir of solution.moves) {
+      const current = await h.state();
+      const cell = m.gcargo.neighbor(board, current.state.player, dir);
+      await h.pick(cell);
+      await h.advance(450);
+    }
+    assert.equal((await h.state()).mode, 'won');
+  });
 } finally {
   await browser.close();
 }

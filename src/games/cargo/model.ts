@@ -67,6 +67,18 @@ export function cargoCorner(board: CargoBoard, cell: number) {
   const wall = DIRECTIONS.map((d) => !board.floor.includes(neighbor(board, cell, d.key)));
   return (wall[0] || wall[2]) && (wall[1] || wall[3]);
 }
+export function walkingRoutes(board: CargoBoard, state: CargoState, floor = new Set(board.floor)) {
+  const routes = new Map<number, CargoDirection[]>([[state.player, []]]), queue = [state.player], crates = new Set(state.crates);
+  for (let i = 0; i < queue.length; i++)
+    for (const d of DIRECTIONS) {
+      const next = neighbor(board, queue[i], d.key);
+      if (!floor.has(next) || crates.has(next) || routes.has(next))
+        continue;
+      routes.set(next, [...routes.get(queue[i])!, d.key]);
+      queue.push(next);
+    }
+  return routes;
+}
 export type CargoNode = {
   state: CargoState;
   route: CargoDirection[];
@@ -81,24 +93,12 @@ export function solveCargo(board: CargoBoard, start: CargoState, limit = 20000):
   pushes: number;
 } | null {
   const floor = new Set(board.floor);
-  function reachable(state: CargoState) {
-    const routes = new Map<number, CargoDirection[]>([[state.player, []]]), queue = [state.player], crates = new Set(state.crates);
-    for (let i = 0; i < queue.length; i++)
-      for (const d of DIRECTIONS) {
-        const next = neighbor(board, queue[i], d.key);
-        if (!floor.has(next) || crates.has(next) || routes.has(next))
-          continue;
-        routes.set(next, [...routes.get(queue[i])!, d.key]);
-        queue.push(next);
-      }
-    return routes;
-  }
   const queue: CargoNode[] = [{ state: start, route: [], pushes: 0 }], seen = new Set<string>();
   for (let index = 0; index < queue.length && index < limit; index++) {
     const { state, route, pushes } = queue[index];
     if (cargoSolved(board, state))
       return { moves: route, pushes };
-    const paths = reachable(state), key = `${[...state.crates].sort((a, b) => a - b)}|${Math.min(...paths.keys())}`;
+    const paths = walkingRoutes(board, state, floor), key = `${[...state.crates].sort((a, b) => a - b)}|${Math.min(...paths.keys())}`;
     if (seen.has(key))
       continue;
     seen.add(key);
@@ -355,6 +355,9 @@ export type CargoSave = {
 };
 export class CargoRun {
   mode = 'playing';
+  walk: CargoDirection[] = [];
+  private walkDelay = 0;
+  cancelWalk() { this.walk = []; this.walkDelay = 0; }
   level = 0;
   data: CargoLevel;
   board: CargoBoard;
@@ -386,6 +389,7 @@ export class CargoRun {
   /** Restart replays the island; a delivered island moves on to the next generated one. */
   reset() { this.loadLevel(this.level + (this.mode === 'won' ? 1 : 0)); }
   loadLevel(level: number) {
+    this.cancelWalk();
     this.level = Math.max(0, Math.floor(Number(level)) || 0);
     this.data = cargoLevel(this.level + 1);
     this.board = parseCargo(this.data.map);
@@ -397,7 +401,15 @@ export class CargoRun {
     this.epoch++;
     this.sync();
   }
-  act(input: unknown) {
+  act(input: unknown): boolean {
+    this.cancelWalk();
+    if (this.mode === 'playing' && typeof input === 'number') {
+      const route = walkingRoutes(this.board, this.state).get(input);
+      if (!route?.length) return false;
+      this.walk = route.slice(1);
+      this.walkDelay = .22;
+      return this.move(route[0]);
+    }
     if (input === 'restart') {
       this.reset();
       return true;
@@ -426,10 +438,14 @@ export class CargoRun {
     }
     if (this.mode !== 'playing' || !DIRECTIONS.some(d => d.key === input))
       return false;
-    const next = moveCargo(this.board, this.state, input as CargoDirection);
+    return this.move(input as CargoDirection);
+  }
+  private move(direction: CargoDirection) {
+    const next = moveCargo(this.board, this.state, direction);
     if (!next)
       return false;
     this.history.push({ state: structuredClone(this.state), pushes: this.pushes });
+    if (this.history.length > 200) this.history.shift();
     this.state = next.state;
     this.moves++;
     if (next.pushed)
@@ -442,12 +458,22 @@ export class CargoRun {
     }
     return true;
   }
-  step(_dt: number) { void _dt; }
-  pause() { if (this.mode === 'playing')
+  step(dt: number) {
+    if (this.mode !== 'playing' || !this.walk.length) return;
+    this.walkDelay -= dt;
+    while (this.walk.length && this.walkDelay <= 0) {
+      const direction = this.walk.shift()!;
+      const step = probeCargoStep(this.board, this.state, direction);
+      // A floor tap never moves a crate, even if the board changes while walking.
+      if (step.blocked || step.crate >= 0 || !this.move(direction)) return this.cancelWalk();
+      this.walkDelay += .22;
+    }
+  }
+  pause() { this.cancelWalk(); if (this.mode === 'playing')
     this.mode = 'paused'; this.hintDirection = null; }
   resume() { if (this.mode === 'paused')
     this.sync(); }
   save(): CargoSave { return { level: this.level, state: structuredClone(this.state), moves: this.moves, pushes: this.pushes, usedHint: this.usedHint, history: structuredClone(this.history.slice(-200)) }; }
   planning() { return this.mode === 'playing' ? { game: 'cargo' as const, epoch: String(this.epoch) + ':' + this.level, board: structuredClone(this.board), state: structuredClone(this.state) } : null; }
-  snapshot() { return { game: 'cargo', mode: this.mode, level: this.level + 1, name: this.data.name, difficulty: this.data.difficulty, crates: this.data.crates, map: [...this.data.map], board: this.board, state: this.state, moves: this.moves, pushes: this.pushes, par: this.data.par, usedHint: this.usedHint, hintDirection: this.hintDirection, stars: this.stars, history: this.history.length }; }
+  snapshot() { return { game: 'cargo', mode: this.mode, walk: [...this.walk], level: this.level + 1, name: this.data.name, difficulty: this.data.difficulty, crates: this.data.crates, map: [...this.data.map], board: this.board, state: this.state, moves: this.moves, pushes: this.pushes, par: this.data.par, usedHint: this.usedHint, hintDirection: this.hintDirection, stars: this.stars, history: this.history.length }; }
 }

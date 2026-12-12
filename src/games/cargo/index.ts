@@ -1,7 +1,7 @@
 import { mountRun, type GameContext } from '../../core/loop';
 import { GameAudio } from '../../core/audio';
 import { getHint, planningSignature } from '../../ai/player';
-import { CargoRun, type CargoSave, type CargoDirection } from './model';
+import { CargoRun, DIRECTIONS, neighbor, type CargoSave, type CargoDirection } from './model';
 import { CargoView } from './view';
 import { cargoHUD } from './hud';
 export default function mount(context: GameContext) {
@@ -35,6 +35,7 @@ export default function mount(context: GameContext) {
   const refresh = cargoHUD(context, model, () => {
     if (thinking || player.type !== 'human')
       return;
+    model.cancelWalk();
     const state = model.planning();
     if (!state)
       return;
@@ -56,14 +57,28 @@ export default function mount(context: GameContext) {
     } });
   });
   function persist() { store.save('run', model.save()); store.save('stars', model.stars); }
-  return mountRun(context, { model, audio, render: dt => { const key = model.planning() ? planningSignature(model.planning()!) : model.mode; if (lastKey && lastKey !== key && thinking) {
+  return mountRun(context, { model, audio,
+    pick: (x, y) => {
+      const cell = stage.pick(x, y);
+      if (typeof cell !== 'number') return;
+      if (!model.state.crates.includes(cell)) return cell;
+      return DIRECTIONS.find(d => neighbor(model.board, model.state.player, d.key) === cell)?.key;
+    },
+    clearInput: () => model.cancelWalk(),
+    accepted: () => { if (stage.reducedMotion && model.walk.length) model.step(model.walk.length); },
+    render: dt => { const key = model.planning() ? planningSignature(model.planning()!) : model.mode; if (lastKey && lastKey !== key && thinking) {
       job?.abort();
       thinking = false;
       message = '';
     } lastKey = key; if (model.moves !== lastMoves) {
+      if (model.pushes > lastPushes) {
+        hud.credit('pushes');
+        if (model.mode === 'won') hud.credit('island');
+      }
+      if (model.moves > lastMoves && model.pushes === lastPushes) persist();
       audio.play(model.mode === 'won' ? 'win' : model.moves < lastMoves ? 'select' : model.pushes > lastPushes ? 'collect' : 'move');
       lastMoves = model.moves;
       lastPushes = model.pushes;
-    } view.render(model, dt); }, active: () => view.animating, inspect: () => ({ visual: view.inspect() }), refresh: () => { refresh(thinking, message); autoAdvance(); }, persist, swipe: true,
-    keys: key => ({ ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', ArrowLeft: 'left', w: 'up', d: 'right', s: 'down', a: 'left', z: 'undo', Z: 'undo' } as Record<string, string>)[key], rejected: input => { view.bump(input, model); audio.play('hit'); }, dispose: () => { window.clearTimeout(autoNext); job?.abort(); } });
+    } view.render(model, dt); }, active: () => view.animating || !!model.walk.length, inspect: () => ({ visual: view.inspect() }), refresh: () => { refresh(thinking, message); autoAdvance(); }, persist, swipe: true,
+    keys: key => ({ ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', ArrowLeft: 'left', w: 'up', d: 'right', s: 'down', a: 'left', z: 'undo', Z: 'undo' } as Record<string, string>)[key], rejected: input => { if (typeof input !== 'number') { view.bump(input, model); audio.play('hit'); } }, dispose: () => { window.clearTimeout(autoNext); job?.abort(); } });
 }
