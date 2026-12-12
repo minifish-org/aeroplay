@@ -9,7 +9,12 @@ async function check(game, run) {
     const ctx = await context(browser, { ...viewports[0], deterministic: true, deviceScaleFactor: 1 });
     const h = await harness(ctx, undefined, 'output/playwright/upgrade/check-' + theme);
     try {
-      await h.page.clock.setFixedTime(new Date(2026, 11, day, 12));
+      await ctx.addInitScript(day => {
+        const NativeDate = Date;
+        window.Date = class extends NativeDate {
+          constructor(...args) { super(...(args.length ? args : [2026, 11, day, 12])); }
+        };
+      }, day);
       await h.open('hub');
       await h.page.locator('input[value=' + theme + ']').check();
       await run(h);
@@ -125,6 +130,40 @@ try {
     await h.page.keyboard.press('c');
     await h.advance(450);
     assert.deepEqual((await h.state()).notes, filled.notes);
+  });
+  await check('match3', async h => {
+    await h.open('match3');
+    const first = await h.state();
+    const { a, b, count } = m.gmatch3.match3Moves(first.grid)[0];
+    const key = k => h.page.keyboard.press(k);
+    await key('ArrowDown');
+    for (let i = 0; i < a.x; i++) await key('ArrowRight');
+    for (let i = 0; i < a.y; i++) await key('ArrowDown');
+    await key('Enter');
+    assert.deepEqual((await h.state()).selected, a);
+    await key(a.x === b.x ? 'ArrowDown' : 'ArrowRight');
+    await key('Space');
+    const saved = () => h.page.evaluate(() => JSON.parse(localStorage.getItem('aeroplay:match3:run')));
+    const clearing = await saved();
+    assert.equal(clearing.cascade.phase, 'clearing');
+    assert.equal(clearing.moves, 1);
+    await h.page.reload();
+    await h.page.waitForFunction(() => window.render_game_to_text);
+    await h.advance(195);
+    const falling = await saved();
+    assert.equal(falling.score, count * 10);
+    assert.equal(falling.cascade.phase, 'falling');
+    await h.page.reload();
+    await h.page.waitForFunction(() => window.render_game_to_text);
+    await h.advance(6000);
+    const end = await h.state();
+    assert.equal(end.mode, 'playing');
+    assert.equal(end.moves, 1);
+    assert.equal(end.movePoints, end.score);
+    assert(end.moveGems >= count);
+    assert.equal((await saved()).cascade, undefined);
+    await key('ArrowLeft');
+    await h.advance(300);
   });
 } finally {
   await browser.close();

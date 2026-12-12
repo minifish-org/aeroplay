@@ -36,7 +36,7 @@ function makeFragments(stage: Stage, jelly: boolean, material: Material) {
   });
 }
 
-export function createMatch3View(stage: Stage, model: Match3Model) {
+export function createMatch3View(stage: Stage, model: Match3Model, cursor: () => number) {
   const jelly = stage.theme === 'jelly';
   const highlightDuration = jelly ? .24 : .12;
   const gemHeight = jelly ? .26 : .23;
@@ -197,12 +197,13 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
         const age = swap ? Math.max(0, model.clock - swap.at) : 1;
         const rejected = !!(swap && !swap.accepted && age < .28 && swapped);
         const clearing = clearProgress >= 0 && model.matching.some(match => match.x === point.x && match.y === point.y);
-        const highlight = Number(selected || hinted);
+        const focused = cursor() === point.y * 8 + point.x;
+        const highlight = Number(selected || hinted || focused);
         if (highlight !== cell.to) { cell.from = cell.highlight; cell.to = highlight; cell.age = 0; }
         cell.age = stage.reducedMotion ? 1 : Math.min(1, cell.age + Math.max(0, dt));
         cell.highlight = cell.from + (cell.to - cell.from) * ease(cell.age / .12);
-        mark.visible = rejected || selected || hinted || (clearing && clearProgress < burstAt);
-        mark.children.forEach(edge => { (edge as Mesh).material = stage.material(rejected ? INK.red : selected ? INK.yellow : INK.paper); });
+        mark.visible = focused || rejected || selected || hinted || (clearing && clearProgress < burstAt);
+        mark.children.forEach(edge => { (edge as Mesh).material = stage.material(rejected ? INK.red : selected ? INK.yellow : focused ? (jelly ? 0x6821af : 0x40f7ed) : INK.paper); });
         gem.visible = value >= 0;
         if (value >= 0) { gem.geometry = templates[value].geometry; gem.material = templates[value].material; }
         gem.position.set(x, y, gemHeight + .035 * cell.highlight);
@@ -263,7 +264,7 @@ export function createMatch3View(stage: Stage, model: Match3Model) {
     },
     active: () => !stage.reducedMotion && (time < popupUntil || !!model.swap && model.clock - model.swap.at < (model.swap.accepted ? .16 : .28) || cells.some(cell => cell.age < highlightDuration)),
     inspect: () => ({
-      time, popup: popup.visible, swapAge: model.swap ? model.clock - model.swap.at : null,
+      time, cursor: cursor(), popup: popup.visible, swapAge: model.swap ? model.clock - model.swap.at : null,
       fragments: fragments.filter(piece => piece.visible).length
     })
   };

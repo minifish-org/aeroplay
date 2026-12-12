@@ -84,7 +84,14 @@ export function refillGems(grid: GemGrid, random = Math.random): GemFall[] {
   }
   return falls;
 }
+type Cascade = {
+  phase: 'clearing' | 'falling';
+  chain: number;
+  gems: number;
+  points: number;
+};
 export type MatchSave = {
+  cascade?: Cascade;
   grid: GemGrid;
   score: number;
   moves: number;
@@ -94,8 +101,13 @@ export function validMatchSave(value: unknown): value is MatchSave {
     return false;
   const save = value as MatchSave;
   return Array.isArray(save.grid) && save.grid.length === GEM_SIZE && save.grid.every(row => Array.isArray(row) && row.length === GEM_SIZE && row.every(cell => Number.isInteger(cell) && cell >= 0 && cell < GEM_COLORS)) &&
-    Number.isFinite(save.score) && save.score >= 0 && Number.isInteger(save.moves) && save.moves >= 0 && save.moves <= 1e6 &&
-    !findMatches(save.grid).length;
+    Number.isFinite(save.score) && save.score >= 0 && Number.isSafeInteger(save.moves) && save.moves >= 0 &&
+    (save.cascade ? (save.cascade.phase === 'falling' ||
+      save.cascade.phase === 'clearing' && findMatches(save.grid).length > 0) &&
+      Number.isSafeInteger(save.cascade.chain) && save.cascade.chain > 0 &&
+      Number.isSafeInteger(save.cascade.gems) && save.cascade.gems >= 0 &&
+      Number.isSafeInteger(save.cascade.points) && save.cascade.points >= 0 && save.cascade.points <= save.score
+      : !findMatches(save.grid).length);
 }
 /**
  * One endless run: there is no level, no target and no settlement that could end it.
@@ -108,6 +120,7 @@ export function createMatch3Model(saved: unknown = null, best = 0, random = Math
     phase: 'playing' as 'playing' | 'clearing' | 'falling',
     grid: [] as GemGrid, selected: null as GemPoint | null, hinted: [] as GemPoint[], matching: [] as GemPoint[],
     falls: [] as GemFall[], swap: null as { a: GemPoint; b: GemPoint; accepted: boolean; at: number } | null, score: 0, moves: 0, best: Math.max(0, best),
+    moveGems: 0, movePoints: 0, multiplier: 0,
     chain: 0, chains: 0, timer: 0, clock: 0, epoch: 0, serial: 0, shuffled: false, reshuffles: 0,
     reset() {
       model.grid = createMatchBoard(random);
@@ -122,6 +135,7 @@ export function createMatch3Model(saved: unknown = null, best = 0, random = Math
       model.swap = null;
       model.chain = 0;
       model.chains = 0;
+      model.moveGems = model.movePoints = model.multiplier = 0;
       model.timer = 0;
       model.clock = 0;
       model.epoch++;
@@ -184,6 +198,7 @@ export function createMatch3Model(saved: unknown = null, best = 0, random = Math
           exchange(model.grid, previous, point);
         else {
           model.moves++;
+          model.moveGems = model.movePoints = model.multiplier = 0;
           model.chain = 1;
           model.phase = 'clearing';
           model.timer = 0.28;
@@ -201,7 +216,11 @@ export function createMatch3Model(saved: unknown = null, best = 0, random = Math
       if (model.timer > 0)
         return;
       if (model.phase === 'clearing') {
-        model.score += model.matching.length * 10 * model.chain;
+        const points = model.matching.length * 10 * model.chain;
+        model.moveGems += model.matching.length;
+        model.movePoints += points;
+        model.multiplier = model.chain;
+        model.score += points;
         model.best = Math.max(model.best, model.score);
         for (const point of model.matching)
           model.grid[point.y][point.x] = -1;
@@ -227,9 +246,15 @@ export function createMatch3Model(saved: unknown = null, best = 0, random = Math
       model.mode = 'paused'; },
     resume() { if (model.mode === 'paused')
       model.mode = 'playing'; },
-    saved(): MatchSave { return { grid: copyGrid(model.grid), score: model.score, moves: model.moves }; },
+    saved(): MatchSave {
+      const save: MatchSave = { grid: copyGrid(model.grid), score: model.score, moves: model.moves };
+      if (model.phase !== 'playing') save.cascade = {
+        phase: model.phase, chain: model.chain, gems: model.moveGems, points: model.movePoints
+      };
+      return save;
+    },
     snapshot() {
-      return { game: 'match3', mode: model.mode === 'paused' ? 'paused' : model.phase, ...model.saved(), best: model.best,
+      return { game: 'match3', moveGems: model.moveGems, movePoints: model.movePoints, multiplier: model.multiplier, mode: model.mode === 'paused' ? 'paused' : model.phase, ...model.saved(), best: model.best,
         selected: model.selected ? { ...model.selected } : null, hinted: model.hinted.map(point => ({ ...point })),
         matching: model.matching.map(point => ({ ...point })), chain: model.chain, chains: model.chains,
         reshuffles: model.reshuffles, epoch: model.epoch };
@@ -248,7 +273,16 @@ export function createMatch3Model(saved: unknown = null, best = 0, random = Math
     model.score = saved.score;
     model.moves = saved.moves;
     model.best = Math.max(model.best, model.score);
-    model.settle();
+    if (saved.cascade) {
+      const { phase, chain, gems, points } = saved.cascade;
+      model.phase = phase;
+      model.chain = chain;
+      model.moveGems = gems;
+      model.movePoints = points;
+      model.multiplier = phase === 'clearing' ? chain - 1 : chain;
+      model.matching = phase === 'clearing' ? findMatches(model.grid) : [];
+      model.timer = phase === 'clearing' ? .18 : .24;
+    } else model.settle();
   }
   else
     model.reset();
