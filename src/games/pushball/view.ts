@@ -1,8 +1,8 @@
-import { CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, Object3D, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
+import { CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, Object3D, RingGeometry, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import type { Stage } from '../../core/stage';
 import { gelDrop, gelRebound } from '../../core/gel';
 import { INK, printBackdrop } from '../../core/print';
-import { BALL_RADIUS, FIELD, ROBOT_RADIUS, type MatchState, type WallImpact } from './model';
+import { BALL_RADIUS, DASH_COOLDOWN, FIELD, ROBOT_RADIUS, type MatchState, type WallImpact } from './model';
 
 type Bot = { pose: Group; shell: Group; wheels: Group[] };
 type Afterimage = { group: Group; material: MeshBasicMaterial; life: number };
@@ -13,6 +13,8 @@ const settle = (value: number) => { const t = clamp(value); return t * t * (3 - 
 
 export class PushballView {
   private robots: [Bot, Bot];
+  private dashArc = new Mesh(new RingGeometry(.82, .93, 64, 1, Math.PI / 2), new MeshBasicMaterial({ toneMapped: false }));
+  private dashArrow = new Group();
   private ball = new Group();
   private ballSpin = new Group();
   private ballRebound = .34;
@@ -39,6 +41,16 @@ export class PushballView {
     this.buildCourt();
     this.goalPrints = [this.buildGoal(0), this.buildGoal(1)];
     this.robots = [this.robot(INK.blue), this.robot(INK.red)];
+    // The arc follows the actual heading, including stationary dashes after a kickoff.
+    this.dashArc.rotation.x = -Math.PI / 2;
+    this.dashArc.position.y = .11;
+    this.robots[0].pose.add(this.dashArc, this.dashArrow);
+    for (const sign of [-1, 1]) {
+      const bar = new Mesh(stage.box(.52, .025, .14, INK.white).geometry, this.dashArc.material);
+      bar.position.set(sign * .18, .11, 1.23);
+      bar.rotation.y = sign * .64;
+      this.dashArrow.add(bar);
+    }
     const trailGeometry = this.jelly ? new SphereGeometry(1, 16, 12) : null;
     for (const side of [0, 1] as const) {
       for (let index = 0; index < 3; index++) {
@@ -335,6 +347,10 @@ export class PushballView {
     this.ballRebound = this.stage.reducedMotion ? .34 : Math.min(.34, this.ballRebound + visualDt);
     if (this.jelly && !this.stage.reducedMotion && visualDt > 0 && (impulse || scored)) this.ballRebound = 0;
     this.drawRailImpacts(state, impacts, visualDt, fresh);
+    const cooldown = state.robots[0].cooldown;
+    this.dashArc.geometry.setDrawRange(0, 6 * Math.floor(64 * clamp(1 - cooldown / DASH_COOLDOWN)));
+    this.dashArc.material.color.setHex(this.jelly ? (cooldown ? 0x6875b7 : 0x431096) : (cooldown ? INK.paper : 0xffdf59));
+    this.dashArrow.visible = cooldown === 0 && state.mode !== 'over';
     const ballProgress = this.ballRebound / .34;
     const ballSqueeze = ballProgress === 1 ? 0 : this.jelly ? .62 * gelRebound(ballProgress) : .14 * Math.sin(Math.PI * ballProgress);
     this.ball.scale.set(1 + ballSqueeze * .5, 1 - ballSqueeze, 1 + ballSqueeze * .5);
@@ -403,7 +419,9 @@ export class PushballView {
   }
 
   inspect() {
-    return { wallImpacts: this.rails.flatMap(({ impact, kind, age, object, rest }) =>
+    return {
+      dashCharge: this.dashArc.geometry.drawRange.count / (6 * 64), dashArrow: this.dashArrow.visible,
+      wallImpacts: this.rails.flatMap(({ impact, kind, age, object, rest }) =>
       impact ? [{ kind, body: impact.body, x: impact.x, y: impact.y, age, offset: object.position.distanceTo(rest) }] : []) };
   }
 }

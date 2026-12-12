@@ -23,10 +23,14 @@ export default function mount(context: GameContext) {
     const dash = model.state.robots[0].cooldown, vx = model.state.ball.vx, vy = model.state.ball.vy;
     model.step(dt);
     audio.sync();
-    if (model.state.robots[0].cooldown > dash) audio.play('boost');
+    if (model.state.robots[0].cooldown > dash) {
+      audio.play('boost');
+      hud.credit('dash');
+    }
     if (model.state.goalSerial === goal && Math.hypot(model.state.ball.vx - vx, model.state.ball.vy - vy) > 3) audio.play('move');
     if (model.state.goalSerial !== goal) {
       goal = model.state.goalSerial;
+      if (model.state.lastScorer === 0) hud.credit('goal');
       controls.reset();
       selectedPlan = 'Waiting for kickoff';
       audio.play(model.state.lastScorer === 0 ? 'collect' : 'hit');

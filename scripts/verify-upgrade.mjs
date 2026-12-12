@@ -219,6 +219,30 @@ try {
     await h.advance(130);
     assert((await h.state()).boost > 0);
   });
+  await check('pushball', async h => {
+    await h.open('pushball');
+    await h.button('Start match').click();
+    await h.page.waitForFunction(() => JSON.parse(window.render_game_to_text()).mode === 'playing', null, { timeout: 120000 });
+    await h.advance(1200);
+    await h.page.locator('canvas').focus();
+    await h.page.keyboard.down('ArrowRight');
+    await h.advance(100);
+    await h.page.keyboard.up('ArrowRight');
+    assert.equal((await h.state()).robots[0].facingX, 1);
+    for (let i = 0; i < 3; i++) {
+      assert((await h.state()).visual.dashArrow);
+      await h.page.keyboard.press('Space');
+      await h.advance(50);
+      const dash = await h.state();
+      assert(dash.robots[0].cooldown > 2 && dash.robots[0].vx > 0);
+      assert(!dash.visual.dashArrow && dash.visual.dashCharge < .1);
+      await h.advance(1400);
+      assert(Math.abs((await h.state()).visual.dashCharge - .5) < .05);
+      await h.advance(1450);
+      assert.equal((await h.state()).visual.dashCharge, 1);
+    }
+    assert.match(await h.page.locator('.hud-goal').textContent(), /Done|Score a goal/);
+  });
 } finally {
   await browser.close();
 }
