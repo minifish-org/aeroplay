@@ -7,5 +7,5 @@ export const games = [
   { id: 'cargo', name: 'Pocket Cargo', accent: '#194d83', load: () => import('./cargo/index') },
   { id: 'sky', name: 'Sky Rush', accent: '#c43c2f', load: () => import('./sky/index') },
   { id: 'pushball', name: 'Robot Pushball', accent: '#194d83', load: () => import('./pushball/index') },
-];
+] as const;
 export type GameEntry = (typeof games)[number];

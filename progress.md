@@ -478,3 +478,7 @@ Original prompt: Revisit all games in this project and make them more fun to pla
 - The TypeScript/Vite build passed with updated Jelly previews for 2048, Flappy Bird and Robot Pushball. Source delta is +478/-121 TypeScript lines across 13 files. The existing gameplay verifier adds 27 lines for contact location, unchanged Pushball physics and held/dash behavior. Totals are 9,011 TypeScript lines and 759 CSS lines. Local service worker cache is `aeroplay-86d4b520896e`.
 - Full WebKit gameplay and motion verifiers passed after the final build. The gameplay suite covered all eight games and a complete Pushball match against local TAMEV. The production preview remains available on loopback port 4196.
 - Pre-push validation passed the pinned-model build, full WebKit layout, gameplay and AI verifiers, and cold-offline Chromium cache-upgrade verification. Headed WebKit opened the production hub and all eight games through their normal controls with one available renderer and a clean console.
+
+## Daily Three and game improvements (2026-12-12)
+
+- Add local daily goals for all eight games. Verified calendar rollover, independent credit and expiry with verify-daily.mjs and played a Chromium swipe. Build passed. Changes excluding this log: +110/-1 lines. Totals: 9092 TypeScript and 759 CSS lines.
