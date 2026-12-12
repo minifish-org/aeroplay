@@ -315,6 +315,14 @@ export function createSudokuModel(saved: unknown = null, bestSeconds: number | n
       model.epoch++;
       return true;
     },
+    fillNotes() {
+      if (model.mode !== 'playing') return false;
+      const next = model.board.map((digit, i) => digit ? [] : sudokuCandidates(model.board, i));
+      if (next.every((list, i) => list.join() === model.notes[i].join())) return false;
+      model.remember();
+      model.notes = next;
+      return true;
+    },
     value(value: number) {
       const index = model.selected;
       if (model.mode !== 'playing' || index === null || model.givens.includes(index) ||
@@ -335,6 +343,14 @@ export function createSudokuModel(saved: unknown = null, bestSeconds: number | n
       model.board[index] = value;
       if (value && value !== solution[index])
         model.mistakes++;
+      else if (value) {
+        // Prune only peers. One Undo restores the answer and every pencil mark.
+        model.notes.forEach((list, cell) => {
+          if (list.includes(value) && (cell % 9 === index % 9 ||
+              Math.floor(cell / 9) === Math.floor(index / 9) || boxOf(cell) === boxOf(index)))
+            model.notes[cell] = list.filter(note => note !== value);
+        });
+      }
       if (model.solved()) {
         model.mode = 'won';
         const elapsed = Math.floor(model.elapsedSeconds);
@@ -357,6 +373,7 @@ export function createSudokuModel(saved: unknown = null, bestSeconds: number | n
     act(input: unknown) {
       if (input === 'undo')
         return model.undo();
+      if (input === 'fill-notes') return model.fillNotes();
       if (input === 'hint')
         return model.hint();
       if (input === 'next')

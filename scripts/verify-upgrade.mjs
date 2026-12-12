@@ -94,6 +94,38 @@ try {
     assert.equal((await h.state()).streak, 1);
     assert.match(await h.page.locator('.hud-goal').textContent(), /Done|1\/3/);
   });
+  await check('sudoku', async h => {
+    await h.open('sudoku');
+    const start = await h.state();
+    await h.button('Fill candidates').click();
+    await h.advance(450);
+    const filled = await h.state();
+    assert.deepEqual(filled.board, start.board);
+    assert.equal(filled.hints, 3);
+    filled.notes.forEach((list, i) => {
+      assert.deepEqual(list, filled.board[i] ? [] : m.gsudoku.sudokuCandidates(filled.board, i));
+    });
+    const index = start.board.indexOf(0);
+    await h.pick({ type: 'select', index });
+    const digit = m.gsudoku.sudokuPuzzle(start.number).solution[index];
+    await h.button(digit).click();
+    const after = await h.state();
+    assert.equal(after.board[index], Number(digit));
+    after.notes.forEach((list, i) => {
+      if (i % 9 === index % 9 || Math.floor(i / 9) === Math.floor(index / 9)) assert(!list.includes(Number(digit)));
+    });
+    const progress = await h.page.locator('.hud-goal').textContent();
+    await h.button('Undo').click();
+    assert.deepEqual((await h.state()).notes, filled.notes);
+    await h.button(digit).click();
+    assert.equal(await h.page.locator('.hud-goal').textContent(), progress, 'Undo and re-entry only credit one cell');
+    await h.button('Undo').click();
+    await h.button('Undo').click();
+    assert.deepEqual((await h.state()).notes, start.notes);
+    await h.page.keyboard.press('c');
+    await h.advance(450);
+    assert.deepEqual((await h.state()).notes, filled.notes);
+  });
 } finally {
   await browser.close();
 }

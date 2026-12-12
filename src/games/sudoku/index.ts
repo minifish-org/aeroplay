@@ -53,11 +53,14 @@ export default function mount(context: GameContext) {
       return { type: 'value', value: Number(key) };
     if (key === 'Backspace' || key === 'Delete' || key === '0')
       return { type: 'value', value: 0 };
+    if (key.toLowerCase() === 'c') return 'fill-notes';
     if (key.toLowerCase() === 'n')
       return { type: 'notes' };
     if (key.toLowerCase() === 'z')
       return 'undo';
     const offset = { ArrowUp: -9, ArrowDown: 9, ArrowLeft: -1, ArrowRight: 1 }[key];
+    if (model.selected !== null && (key === 'ArrowLeft' && model.selected % 9 === 0 ||
+        key === 'ArrowRight' && model.selected % 9 === 8)) return undefined;
     return offset === undefined ? undefined : { type: 'select', index: Math.max(0, Math.min(80, (model.selected ?? 0) + offset)) };
   };
   const selection = () => {
@@ -70,7 +73,17 @@ export default function mount(context: GameContext) {
     hud.selection(`Row ${Math.floor(index / 9) + 1}, column ${index % 9 + 1}. ${value ? 'Digit ' + value : 'Empty'}. ${model.givens.includes(index) ? 'Given; cannot edit' : 'Editable'}.${notes.length ? ' Pencil notes ' + notes.join(', ') + '.' : ''}${model.invalid(index) ? ' Incorrect digit.' : ''}`);
   };
   stage.renderer.domElement.setAttribute('aria-describedby', 'game-selection');
-  const dispose = mountRun(context, { model, audio, timer: true, render: dt => {
+  const dispose = mountRun(context, { model, audio, timer: true,
+    accepted: input => {
+      const cell = model.selected;
+      if (cell === null || !input || typeof input !== 'object' || !('type' in input) || input.type !== 'value' ||
+          !model.board[cell] || model.invalid(cell)) return;
+      hud.credit('digits', 1, model.number + '/' + cell);
+      const start = cell - cell % 9;
+      if (model.board.slice(start, start + 9).every((digit, i) => digit && !model.invalid(start + i)))
+        hud.credit('row');
+    },
+    render: dt => {
     view.draw(dt);
     const nextBoard = model.board.join(''), nextNotes = JSON.stringify(model.notes);
     if (number === model.number) {

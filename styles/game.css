@@ -181,7 +181,20 @@
 .input-bank[data-bank=cargo] { width:192px; }
 .input-bank[data-bank=cargo] .hud-button span { display:none; }
 .input-bank[data-bank=digits] { width:min(100%,520px); grid-template-columns:repeat(5,minmax(0,1fr)); }
-.input-bank[data-bank=digits] .hud-button { font-size:var(--text-lg); }
+.input-bank[data-bank=digits] .hud-button { position:relative; font-size:var(--text-lg); font-variant-numeric:tabular-nums; }
+.input-bank[data-bank=digits] [data-remaining] svg { display:none; }
+.input-bank[data-bank=digits] [data-remaining]::after {
+  content:attr(data-remaining);
+  position:absolute;
+  right:10%;
+  top:9%;
+  font-size:11px;
+  font-weight:650;
+  color:var(--muted);
+}
+.input-bank[data-bank=digits] [data-remaining="0"] { color:var(--muted); text-decoration:line-through; }
+.input-bank[data-bank=digits].note-mode [data-remaining] span { font-size:17px; font-family:ui-monospace,monospace; }
+.input-bank[data-bank=digits] .penciled span { color:var(--accent); box-shadow:0 3px currentColor; }
 .input-bank[data-bank=digits] [data-action=erase] span { display:none; }
 .hud:has(.hud-more[open])>.hud-inputs { visibility:hidden; }
 .input-bank[data-bank=steer],.input-bank[data-bank=arena] {

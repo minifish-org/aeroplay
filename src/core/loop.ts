@@ -49,6 +49,7 @@ export interface RunOptions {
   clearInput?: () => void;
   dispose?: () => void;
   inspect?: () => object;
+  accepted?: (input: unknown) => void;
   rejected?: (input: unknown) => void;
   preset?: Preset;
 }
@@ -100,6 +101,7 @@ export function mountRun(context: GameContext, options: RunOptions) {
     frame = requestAnimationFrame(animate); };
   const apply = (input: unknown) => { if (hud.helpOpen || !stage.available)
     return false; const accepted = model.act(input); if (accepted) {
+    options.accepted?.(input);
     persist();
     wake();
   } else if (player.type === 'human' && model.mode === 'playing' && options.rejected) {
