@@ -25,6 +25,8 @@ export class SkyView {
   private sea: Mesh<PlaneGeometry, MeshStandardMaterial>;
   private reliefs: Relief[] = [];
   private clouds: Cloud[] = [];
+  private guides: Mesh[][] = [];
+  private warning = false;
   private rows: { ring: Group; barriers: Group[] }[] = [];
   private spareBarrier: Group;
   private barrierImpact: BarrierImpact | null = null;
@@ -68,6 +70,17 @@ export class SkyView {
     this.buildClouds();
     this.buildRelief();
     this.buildShip();
+    // The dashed flight lines share the same world-space lanes as the rings.
+    for (let lane = 0; lane < 3; lane++) {
+      const line = Array.from({ length: 9 }, () => {
+        const mark = stage.box(.085, .022, 1.4, INK.white, .008);
+        mark.castShadow = mark.receiveShadow = false;
+        mark.position.set((lane - 1) * LANE_WIDTH, -.22, 0);
+        stage.content.add(mark);
+        return mark;
+      });
+      this.guides.push(line);
+    }
     this.flame = this.plate([[0, -.02], [.14, .3], [0, .68], [-.14, .3]], INK.red, .025, this.ship, 0, .035, .65);
     for (const x of [-.48, .48]) {
       const tail = stage.box(.035, .025, 2.8, INK.paper, .005);
@@ -456,6 +469,22 @@ export class SkyView {
         barrier.position.set((lane - 1) * LANE_WIDTH, 1.22, ENCOUNTER_Z - row.distance);
       });
     });
+    const next = state.rows.reduce((closest, row) =>
+      !row.passed && (closest.passed || row.distance < closest.distance) ? row : closest);
+    this.warning = !next.passed && next.obstacles.includes(state.lane) && next.distance < 22 && state.invincible === 0;
+    const shift = this.stage.reducedMotion ? 0 : state.total % 5;
+    this.guides.forEach((line, lane) => {
+      const active = state.lane === lane;
+      const ink = !active ? (this.jelly ? 0x9991cd : 0x81abcd)
+        : this.warning ? 0xff4733 : state.boost > 0 ? 0xffc133 : this.jelly ? 0x5637be : INK.white;
+      const paint = this.stage.material(ink, active ? ink : 0);
+      line.forEach((mark, i) => {
+        mark.material = paint;
+        mark.position.z = ENCOUNTER_Z - 2 + shift - i * 5;
+        mark.scale.set(active ? 1.5 : .65, 1, active ? 1 : .58);
+        mark.visible = state.mode !== 'over';
+      });
+    });
     this.pose.position.set(state.x, 1.2 + Math.sin(Math.PI * (1 - this.sectorTime / .5)) * .3, ENCOUNTER_Z);
     const bank = this.stage.reducedMotion ? 0 : Math.max(-1, Math.min(1, state.lane - 1 - state.x / LANE_WIDTH));
     this.pose.rotation.z = -bank * .4;
@@ -481,7 +510,7 @@ export class SkyView {
 
   inspect() {
     const impact = this.barrierImpact;
-    return { barrierImpact: impact ? { row: impact.contact.row, lane: impact.contact.lane,
+    return { warning: this.warning, barrierImpact: impact ? { row: impact.contact.row, lane: impact.contact.lane,
       age: impact.age, scale: impact.barrier.scale.toArray() } : null };
   }
 }

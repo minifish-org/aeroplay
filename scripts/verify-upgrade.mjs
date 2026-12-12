@@ -194,6 +194,31 @@ try {
     }
     assert.equal((await h.state()).mode, 'won');
   });
+  await check('sky', async h => {
+    await h.open('sky');
+    await h.button('Start flight').click();
+    const play = (await h.state()).playBounds;
+    const steer = right => h.page.touchscreen.tap(play.x + play.width * (right ? .78 : .22), play.y + play.height * .6);
+    await steer(false);
+    assert.equal((await h.state()).lane, 0);
+    const nearest = s => s.rows.filter(r => !r.passed).sort((a, b) => a.distance - b.distance)[0];
+    const aim = async lane => {
+      while ((await h.state()).lane !== lane) await steer((await h.state()).lane < lane);
+    };
+    await aim(nearest(await h.state()).obstacles[0]);
+    await h.advance(800);
+    assert((await h.state()).visual.warning);
+    for (let i = 0; i < 80 && (await h.state()).rings < 7; i++) {
+      await aim(nearest(await h.state()).safeLane);
+      await h.advance(100);
+    }
+    assert.equal((await h.state()).combo, 7);
+    assert.equal((await h.state()).shield, 1);
+    assert.match(await h.page.locator('.hud-goal').textContent(), /Done/);
+    await h.action('boost').click();
+    await h.advance(130);
+    assert((await h.state()).boost > 0);
+  });
 } finally {
   await browser.close();
 }

@@ -156,7 +156,7 @@ export function stepFlight(state: FlightState, dt: number, random = Math.random,
     // The flight never lands: the sector mark opens the next sector and keeps going.
     state.distance -= SECTOR_LENGTH;
     state.sector++;
-    state.message = 'Sector ' + state.sector + ' · keep flying';
+    state.message = 'Sector ' + state.sector + ' · ' + ['Cloud Coast', 'Amber Heights', 'Blue Horizon'][(state.sector - 1) % 3];
     state.messageTime = 2;
     events.push('sector');
   }

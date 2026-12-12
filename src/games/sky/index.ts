@@ -24,10 +24,21 @@ export default function mount(context: GameContext) {
     }
   };
   return mountRun(context, { model, audio, continuous: true, active: () => view.animating, inspect: () => ({ visual: view.inspect() }), start: () => model.start(), render: dt => { view.render(model, dt); if (model.state.boost > 0 && !lastBoost)
-      audio.play('boost'); lastBoost = model.state.boost > 0; for (const event of model.events.splice(0))
-      audio.play(event === 'sector' ? 'win' : event); if (model.best !== savedBest) {
+      audio.play('boost'); lastBoost = model.state.boost > 0; for (const event of model.events.splice(0)) {
+      audio.play(event === 'sector' ? 'win' : event);
+      if (event === 'collect') {
+        hud.credit('rings');
+        if (model.state.combo === 3) hud.credit('streak');
+      }
+    }
+    if (model.best !== savedBest) {
       persist();
     } }, refresh,
     keys: (key, repeat = false) => repeat ? undefined : ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: model.mode === 'ready' ? 'start' : 'boost', ' ': model.mode === 'ready' ? 'start' : 'boost', a: 'left', d: 'right', p: 'pause', Enter: model.mode === 'ready' ? 'start' : model.mode === 'paused' ? 'pause' : model.mode === 'over' ? 'restart' : undefined } as Record<string, string | undefined>)[key],
-    swipe: true, pick: () => model.mode === 'ready' ? 'start' : undefined, persist });
+    swipe: true, pick: (x, y) => {
+      if (model.mode === 'ready') return 'start';
+      const play = hud.playArea.getBoundingClientRect();
+      if (model.mode !== 'playing' || y < play.top || y > play.bottom || x < play.left || x > play.right) return;
+      return x < play.left + play.width / 2 ? 'left' : 'right';
+    }, persist });
 }

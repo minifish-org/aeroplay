@@ -14,10 +14,12 @@ export function skyHUD(context: GameContext, model: SkyRun) {
   hud.button('left', 'Left', 'left', () => send('left'), bank);
   const boost = hud.button('boost', 'Boost', 'boost', () => send('boost'), bank);
   hud.button('right', 'Right', 'right', () => send('right'), bank);
-  hud.intro('sky', 'Steer toward golden rings and avoid barriers. Boost doubles ring points. Your shield absorbs one hit, and the flight runs on forever: every 1000 meters opens a faster sector.');
+  hud.intro('sky', 'Tap sides or swipe to steer. Boost doubles points.');
   return () => {
-    const state = model.state, biome = ['Cloud Coast', 'Amber Heights', 'Blue Horizon'][(state.sector - 1) % 3];
-    hud.stats({ Score: state.score, Sector: state.sector + ' · ' + biome, Flown: (state.total / 1000).toFixed(1) + ' km' });
+    const state = model.state;
+    hud.stats({ Score: state.score, Sector: state.sector, Shield: state.shield ? 'On' : state.invincible ? 'Safe' : 'Off', Flown: (state.total / 1000).toFixed(1) + ' km' });
+    const boostText = state.boost > 0 ? 'Boost ' + state.boost.toFixed(1) + 's' : 'Boost ' + Math.round(state.charge) + '%';
+    hud.insight(state.rings + (state.rings === 1 ? ' ring' : ' rings') + ' · ' + boostText);
     meter.value = state.distance;
     meter.setAttribute('aria-valuetext', Math.round(state.distance) + ' of ' + SECTOR_LENGTH + ' meters into sector ' + state.sector);
     caption.textContent = Math.round(state.distance) + ' / ' + SECTOR_LENGTH + ' m';
@@ -26,7 +28,7 @@ export function skyHUD(context: GameContext, model: SkyRun) {
     hud.label(boost, state.boost > 0 ? 'Boost ' + state.boost.toFixed(1) + 's' : state.charge < 100 ? 'Boost ' + Math.round(state.charge) + '%' : 'Boost', state.boost > 0 ? 'Boost active: ' + state.boost.toFixed(1) + ' seconds remaining' : state.charge < 100 ? 'Boost charge: ' + Math.round(state.charge) + ' percent' : 'Boost ready');
     pause.hidden = player.type === 'ai' || state.mode !== 'playing';
     const title = state.mode === 'ready' ? 'Ready to fly' : state.mode === 'paused' ? 'Flight paused' : state.mode === 'over' ? 'Barrier hit' : '';
-    hud.panel(title, state.mode === 'ready' ? 'Fly through gold rings. Avoid marked barriers.' : state.score + ' points · ' + state.rings + ' rings · sector ' + state.sector + (state.mode === 'over' ? ' · ' + Math.round(state.total) + ' m flown · Best streak ' + state.maxCombo : ''), player.type === 'ai' ? [] : [{ label: state.mode === 'ready' ? 'Start flight' : state.mode === 'paused' ? 'Resume' : 'Fly again', symbol: 'play', press: () => send(state.mode === 'ready' ? 'start' : state.mode === 'paused' ? 'pause' : 'restart') }]);
+    hud.panel(title, state.mode === 'ready' ? 'Follow the gold rings. A red lane warns of danger.' : state.score + ' points · ' + state.rings + ' rings · sector ' + state.sector + (state.mode === 'over' ? ' · ' + Math.round(state.total) + ' m flown · Best streak ' + state.maxCombo : ''), player.type === 'ai' ? [] : [{ label: state.mode === 'ready' ? 'Start flight' : state.mode === 'paused' ? 'Resume' : 'Fly again', symbol: 'play', press: () => send(state.mode === 'ready' ? 'start' : state.mode === 'paused' ? 'pause' : 'restart') }]);
     hud.notice(state.messageTime > 0 ? state.message : '');
   };
 }
