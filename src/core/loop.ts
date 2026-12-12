@@ -152,7 +152,8 @@ export function mountRun(context: GameContext, options: RunOptions) {
     player.start();
   });
   const syncAiBar = () => {
-    hud.aiBar(player.type === 'ai');
+    const status = finished() ? 'Finished' : player.error ? 'Stopped' : player.status === 'paused' ? 'Paused' : waitingForModel() ? 'Loading' : 'Playing';
+    hud.aiBar(player.type === 'ai', 'TAMEV · ' + status);
     if (player.type !== 'ai')
       return;
     const controls = finished()
@@ -172,7 +173,7 @@ export function mountRun(context: GameContext, options: RunOptions) {
     }
     if (personal) {
       personal.hidden = !player.hasUsedAI || player.type === 'ai' && !finished();
-      if (!finished() || player.type !== 'ai') hud.primary(personal, false);
+      if (!finished() || player.type !== 'ai') hud.primary(personal, player.hasUsedAI && player.type === 'human');
     }
     if (pause) {
       pause.hidden = finished() || player.type !== 'ai' && !!options.continuous;

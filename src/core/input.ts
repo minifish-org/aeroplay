@@ -27,7 +27,7 @@ export function bindInput(host: HTMLElement, keyInput: (key: string, repeat: boo
   };
   const cancel = () => { start = null; };
   const key = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || host.querySelector('.hud-more[open]')) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing || host.querySelector('.hud-more[open]')) return;
     if (event.target instanceof Element && event.target.closest('select,input,textarea'))
       return;
     if (event.target instanceof Element && event.target.closest('button,summary') && [' ', 'Enter'].includes(event.key))

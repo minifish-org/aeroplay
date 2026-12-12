@@ -175,6 +175,24 @@
   pointer-events:auto;
 }
 .hud-ai[hidden] { display:none; }
+.hud-ai-status {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:7px 10px;
+  font-weight:700;
+  font-size:13px;
+  border-radius:var(--radius-sm);
+  background:var(--paper);
+}
+.hud-ai-status::before {
+  content:"";
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--accent);
+}
+.game-stage[data-player-status=paused] .hud-ai-status::before { background:var(--muted); }
 .hud-ai-actions { display:flex; gap:var(--space-sm); margin-left:auto; }
 .input-bank { display:grid; gap:var(--space-xs); grid-template-columns:repeat(3,minmax(44px,1fr)); }
 .input-bank .hud-button { min-height:52px; }
@@ -225,6 +243,8 @@
 @media (max-width:700px), (max-height:700px) {
   :root { --text-sm:13px; --text-md:15px; --text-lg:22px; }
   .hud-inputs:not(:has([data-bank=digits])) { display:flex; }
+  .hud-ai-status { font-size:12px; padding:5px; gap:4px; }
+  .hud-ai-actions .hud-button { font-size:13px; padding:5px 8px; }
   .hud-top { gap:var(--space-xs); padding:0 0 3px; border-bottom-width:2px; }
   .hud-nav { gap:6px; }
   .hud-nav h1 { font-size:16px; }

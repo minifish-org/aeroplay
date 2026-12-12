@@ -32,6 +32,7 @@ export class HUD {
   private selectionArea: HTMLElement;
   private aiBarArea: HTMLElement;
   private aiArea: HTMLElement;
+  private aiStatus: HTMLElement;
   private more: HTMLDetailsElement;
   private menu: HTMLElement;
   private fields = new Map<string, HTMLElement>();
@@ -45,9 +46,16 @@ export class HUD {
   helpOpen = false;
   onChange = () => { };
   onMenuChange = (_open: boolean) => { };
-  private keyDown = (event: KeyboardEvent) => { this.dismissIntro(); if (event.key === 'Escape') this.more.open = false; };
+  private keyDown = (event: KeyboardEvent) => {
+    this.dismissIntro();
+    if (event.key === 'Escape' && this.more.open) {
+      event.preventDefault();
+      this.more.open = false;
+      this.more.querySelector('summary')?.focus({ preventScroll: true });
+    }
+  };
   constructor(root: HTMLElement, private entry: GameEntry, private player: Player, back: () => void) {
-    root.innerHTML = '<section class="game-stage"><div class="hud"><div class="hud-top"><div class="hud-nav"></div><div class="hud-stats"></div><div class="hud-actions"><details class="hud-more"><summary aria-label="More options" title="More options"></summary><div class="hud-menu"></div></details></div><div class="hud-strip"><span class="hud-goal" role="status"><i class="star"></i><span></span></span><div class="hud-notice" role="status" aria-live="polite" hidden></div><span class="hud-info"></span></div></div><div class="play-area"><div id="game-selection" class="hud-selection" role="status" aria-live="polite" aria-atomic="true"></div></div><div class="hud-inputs"></div><div class="hud-ai" role="group" aria-label="AI run controls" hidden><div class="hud-ai-actions"></div></div><div class="hud-panel" hidden></div></div></section>';
+    root.innerHTML = '<section class="game-stage"><div class="hud"><div class="hud-top"><div class="hud-nav"></div><div class="hud-stats"></div><div class="hud-actions"><details class="hud-more"><summary aria-label="More options" title="More options"></summary><div class="hud-menu"></div></details></div><div class="hud-strip"><span class="hud-goal" role="status"><i class="star"></i><span></span></span><div class="hud-notice" role="status" aria-live="polite" hidden></div><span class="hud-info"></span></div></div><div class="play-area"><div id="game-selection" class="hud-selection" role="status" aria-live="polite" aria-atomic="true"></div></div><div class="hud-inputs"></div><div class="hud-ai" role="group" aria-label="AI run controls" hidden><span class="hud-ai-status" role="status"></span><div class="hud-ai-actions"></div></div><div class="hud-panel" hidden></div></div></section>';
     this.element = root.querySelector('.game-stage')!;
     this.playArea = root.querySelector('.play-area')!;
     this.inputs = root.querySelector('.hud-inputs')!;
@@ -61,6 +69,7 @@ export class HUD {
     this.selectionArea = root.querySelector('.hud-selection')!;
     this.aiBarArea = root.querySelector('.hud-ai')!;
     this.aiArea = root.querySelector('.hud-ai-actions')!;
+    this.aiStatus = root.querySelector('.hud-ai-status')!;
     this.more = root.querySelector('.hud-more')!;
     this.menu = root.querySelector('.hud-menu')!;
     this.more.querySelector('summary')!.append(icon('more'));
@@ -123,7 +132,8 @@ export class HUD {
     if (!this.panelArea.hidden && group) for (const button of buttons) group.append(button);
   }
   /** The AI bar reserves one row for its run controls, so a finished run never reflows. */
-  aiBar(visible: boolean) {
+  aiBar(visible: boolean, state: string) {
+    if (visible && this.aiStatus.textContent !== state) this.aiStatus.textContent = state;
     if (this.aiBarArea.hidden === !visible)
       return;
     this.aiBarArea.hidden = !visible;
@@ -146,7 +156,11 @@ export class HUD {
     if (this.player.hasUsedAI) return this.ownership();
     const { count, target, done, label } = progress;
     this.goal.dataset.done = String(done);
-    this.goal.querySelector('span')!.textContent = label + (done ? ' · Done' : target > 1 ? ' · ' + count + '/' + target : '');
+    this.goalText(label + (done ? ' · Done' : target > 1 ? ' · ' + count + '/' + target : ''));
+  }
+  private goalText(text: string) {
+    const label = this.goal.querySelector('span')!;
+    if (label.textContent !== text) label.textContent = text;
   }
   credit(event: DailyEvent, amount = 1, cell?: string) {
     if (this.player.hasUsedAI || this.player.type !== 'human') return;
@@ -157,7 +171,7 @@ export class HUD {
     if (!this.player.hasUsedAI) return;
     this.goal.dataset.assisted = 'true';
     this.goal.dataset.done = 'false';
-    this.goal.querySelector('span')!.textContent = this.player.type === 'ai' ? 'Watching TAMEV' : 'Takeover · AI record';
+    this.goalText(this.player.type === 'ai' ? 'AI run · Daily goals off' : 'Takeover · AI record');
   }
   stats(values: Record<string, string | number>) {
     for (const [key, field] of this.fields) field.hidden = !(key in values);
