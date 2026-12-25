@@ -531,7 +531,11 @@ try {
       return send.call(this, data, ...rest);
     };
   });
-  await h.open('lightsout');
+  // Leave enough moves to click Pause after the first decision, even on slow renderers.
+  const initial = Array(25).fill(1);
+  await h.open('lightsout', {
+    'aeroplay:lightsout:state-v2': { board: initial, initial, moves: 0, level: 4, hintsUsed: 0 }
+  });
   await h.page.waitForTimeout(300);
   assert.equal(requests.filter(url => /models\/tamev|\.wasm/.test(url)).length, 0, 'Human play does not preload ONNX/WASM');
   const human = await h.state();

@@ -1,3 +1,4 @@
+import { verifyStability } from './verify-stability.mjs';
 import { assert, games, viewports, layoutSizes, base, launch, context, harness, mechanics, inspectLayout as inspect, models, fullMatch } from './verify-lib.mjs';
 import { readFile } from 'node:fs/promises';
 
@@ -34,6 +35,7 @@ try {
   }
   assert.deepEqual(failures, [], 'No scrolling, overflow, clipped controls or gameplay overlap in either theme');
   console.log('PASS', 2 * (games.length + 1) * layoutSizes.length, 'layouts across both themes, including 1440×900');
+  await verifyStability(browser);
   const rotation=await context(browser,{deterministic:true}),rr=await harness(rotation);
   await rr.open('sudoku');await rr.pick({type:'select',index:2});await rr.action('notes').click();await rr.button('2').click();
   const sudoku=await rr.state();
